@@ -3,8 +3,8 @@ import { api, HTTPFailure, type Execution, type ManagedInput, type SpeechInput }
 import { ResultPreview } from './Gallery'
 import { invalidFields, useActionFeedback, type ReportProblem } from './ActionFeedback'
 
-export type SpeechDraft = { text: string; caption: string; seconds: string; steps: string; seed: string }
-export const initialSpeechDraft = (): SpeechDraft => ({ text: '', caption: '', seconds: '', steps: '40', seed: '0' })
+export type SpeechDraft = { text: string; caption: string; seconds: string; steps: string; seed: string; cfgScaleSpeaker: string; speakerKvScale: string }
+export const initialSpeechDraft = (): SpeechDraft => ({ text: '', caption: '', seconds: '', steps: '40', seed: '0', cfgScaleSpeaker: '', speakerKvScale: '' })
 
 const textValid = (value: string, required: boolean) => (!required || !!value.trim()) &&
   [...value].length <= 512 && new TextEncoder().encode(value).length <= 2048 &&
@@ -12,14 +12,20 @@ const textValid = (value: string, required: boolean) => (!required || !!value.tr
 
 export function speechPayload(form: SpeechDraft, report?: ReportProblem): SpeechInput | null {
   const seconds = form.seconds.trim() ? Number(form.seconds) : null, steps = Number(form.steps), seed = Number(form.seed)
+  const speakerCfg = form.cfgScaleSpeaker.trim() ? Number(form.cfgScaleSpeaker) : null
+  const kvScale = form.speakerKvScale.trim() ? Number(form.speakerKvScale) : null
   if (invalidFields([
     [!textValid(form.text, true), 'Speech text: enter 1 to 512 characters within 2048 UTF-8 bytes, without unsupported control characters.'],
     [!textValid(form.caption, false), 'Voice description: use at most 512 characters within 2048 UTF-8 bytes, without unsupported control characters.'],
     [seconds !== null && (!Number.isFinite(seconds) || seconds < 0.5 || seconds > 30), 'Output length: leave blank for Automatic or enter 0.5 to 30 seconds.'],
     [!form.steps.trim() || !Number.isSafeInteger(steps) || steps < 1 || steps > 80, 'Sampling steps: enter a whole number from 1 to 80.'],
     [form.seed.trim() && (!Number.isSafeInteger(seed) || seed < 0 || seed > Number.MAX_SAFE_INTEGER), 'Seed: leave blank for Random or enter a whole number from 0 to 9007199254740991.'],
+    [speakerCfg !== null && (!Number.isFinite(speakerCfg) || speakerCfg < 0 || speakerCfg > 10), 'Speaker CFG: leave blank for Default or enter a number from 0 to 10.'],
+    [kvScale !== null && (!Number.isFinite(kvScale) || kvScale <= 0 || kvScale > 10), 'KV Scale: leave blank for Default or enter a number greater than 0 and at most 10.'],
   ], report)) return null
-  return { text: form.text, caption: form.caption, seconds, steps, seed: form.seed.trim() ? seed : null }
+  return { text: form.text, caption: form.caption, seconds, steps, seed: form.seed.trim() ? seed : null,
+    ...(speakerCfg !== null ? { cfg_scale_speaker: speakerCfg } : {}),
+    ...(kvScale !== null ? { speaker_kv_scale: kvScale } : {}) }
 }
 
 export default function Speech({ csrf, accountKey, form, setForm, execution, onExecution, statusError = '', authorized = () => true }: {
@@ -28,6 +34,8 @@ export default function Speech({ csrf, accountKey, form, setForm, execution, onE
 }) {
   const [available, setAvailable] = useState(false)
   const [referenceAvailable, setReferenceAvailable] = useState(false)
+  const [speakerControlsAvailable, setSpeakerControlsAvailable] = useState(false)
+  const [referenceSpeakerControlsAvailable, setReferenceSpeakerControlsAvailable] = useState(false)
   const [reference, setReference] = useState<ManagedInput | null>(null)
   const [referenceFile, setReferenceFile] = useState<File | null>(null)
   const [referenceUrl, setReferenceUrl] = useState('')
@@ -48,6 +56,8 @@ export default function Speech({ csrf, accountKey, form, setForm, execution, onE
   const clearPending = () => { try { sessionStorage.removeItem(storageKey) } catch {} }
   const problems: string[] = []
   const payload = speechPayload(form, message => problems.push(message))
+  const controlsAvailable = referenceFile ? referenceSpeakerControlsAvailable : speakerControlsAvailable
+  if ((form.cfgScaleSpeaker.trim() || form.speakerKvScale.trim()) && !controlsAvailable) problems.push('Speaker CFG and KV Scale: unavailable for this speech profile. Clear these values or check the service again.')
   const active = execution && ['queued', 'running', 'submitting', 'cancel_requested', 'unknown', 'submission_unknown'].includes(execution.state)
   if (checking) problems.push('Speech service: availability is still being checked. Wait, then press Generate again.')
   else if (!available) problems.push('Speech service: unavailable. Use Check again to refresh availability.')
@@ -64,8 +74,10 @@ export default function Speech({ csrf, accountKey, form, setForm, execution, onE
       if (current(version)) {
         setAvailable(status.available === true)
         setReferenceAvailable(status.referenceAvailable === true)
+        setSpeakerControlsAvailable(status.speakerControlsAvailable === true)
+        setReferenceSpeakerControlsAvailable(status.referenceSpeakerControlsAvailable === true)
       }
-    } catch { if (current(version)) { setAvailable(false); setReferenceAvailable(false) } }
+    } catch { if (current(version)) { setAvailable(false); setReferenceAvailable(false); setSpeakerControlsAvailable(false); setReferenceSpeakerControlsAvailable(false) } }
     finally { if (current(version)) setChecking(false) }
   }
   async function recover(requestId: string) {
@@ -181,6 +193,15 @@ export default function Speech({ csrf, accountKey, form, setForm, execution, onE
         <label>Sampling steps<input type="number" min="1" max="80" step="1" value={form.steps} onChange={event => change('steps', event.target.value)} /></label>
         <label>Seed<input value={form.seed} inputMode="numeric" onChange={event => change('seed', event.target.value)} placeholder="Random" /></label>
         <button type="button" onClick={() => change('seed', '')}>Random seed</button></div>
+      <fieldset disabled={busy || !!active || uncertain}>
+        <legend>Speaker guidance (optional)</legend>
+        <div className="row">
+          <label>Speaker CFG<input type="number" min="0" max="10" step="any" placeholder="Default" value={form.cfgScaleSpeaker} onChange={event => change('cfgScaleSpeaker', event.target.value)} /></label>
+          <label>KV Scale<input type="number" min="0" max="10" step="any" placeholder="Default" value={form.speakerKvScale} onChange={event => change('speakerKvScale', event.target.value)} /></label>
+        </div>
+        <small>Leave blank to keep Irodori defaults. Speaker CFG: 0–10. KV Scale: greater than 0, up to 10. These controls guide the reference speaker; Irodori ignores them without reference audio.</small>
+        {!checking && !controlsAvailable && <p>Speaker CFG and KV Scale overrides are unavailable for this speech profile. Leave both blank to continue.</p>}
+      </fieldset>
       <small>Text and description each allow up to 512 characters. Leave output length blank to let the voice determine its duration.</small>
       {(error || statusError) && <p role="alert" className="error">{error || statusError}</p>}
       {uncertain && pendingId && <button type="button" disabled={busy} onClick={() => recover(pendingId)}>Check previous request</button>}

@@ -3,7 +3,7 @@
 import json
 import re
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 
 from .gateway import GatewayError
 
@@ -39,6 +39,14 @@ PARAMETERS = {
     "seed": {"type": "integer", "role": "seed", "required": False,
              "default": 0, "minimum": 0, "maximum": 2**53 - 1},
 }
+SPEAKER_PARAMETERS = {
+    "cfg_scale_speaker": {"type": "number", "role": "cfg_scale_speaker", "required": False,
+        "default": None, "minimum": 0, "maximum": 10, "nullable": True,
+        "description": "Omit or use null to keep the Irodori default."},
+    "speaker_kv_scale": {"type": "number", "role": "speaker_kv_scale", "required": False,
+        "default": None, "exclusive_minimum": 0, "maximum": 10, "nullable": True,
+        "description": "Omit or use null to keep the Irodori default."},
+}
 
 
 class SpeechRequest(BaseModel):
@@ -48,6 +56,17 @@ class SpeechRequest(BaseModel):
     seconds: float | None = Field(default=None, ge=0.5, le=30, allow_inf_nan=False)
     steps: int = Field(default=40, ge=1, le=80)
     seed: int | None = Field(default=0, ge=0, le=2**53 - 1)
+    cfg_scale_speaker: float | None = Field(default=None, ge=0, le=10, allow_inf_nan=False)
+    speaker_kv_scale: float | None = Field(default=None, gt=0, le=10, allow_inf_nan=False)
+
+    @model_serializer(mode="wrap")
+    def omit_default_speaker_controls(self, handler):
+        # Preserve retained request digests when controls are omitted or null.
+        data = handler(self)
+        for key in SPEAKER_PARAMETERS:
+            if data.get(key) is None:
+                data.pop(key, None)
+        return data
 
     @field_validator("text", "caption")
     @classmethod
@@ -79,9 +98,14 @@ def qualified_speech(catalog, capabilities):
         return False
     raw, route = matching[0], selected[0]
     http = exact(raw.get("speech"), HTTP_PROOF)
+    parameters = raw.get("parameters")
+    if not any(exact(parameters, allowed) for allowed in (
+        PARAMETERS, {**PARAMETERS, **SPEAKER_PARAMETERS},
+    )):
+        return False
     fields = {"id": TEMPLATE, "kind": "native", "metadata_schema_version": 2,
               "schema_version": 4, "version": 1, "provider_id": "irodori",
-              "capability_id": "speech.generate", "parameters": PARAMETERS,
+              "capability_id": "speech.generate", "parameters": parameters,
               "input_roles": [], "output_roles": [{"port": "audio", "role": "audio", "media_kind": "audio"}],
               "speech": HTTP_PROOF if http else PROOF,
               "qualification": "configured-http-contract" if http else "configured-local-resources",
@@ -126,7 +150,11 @@ def qualified_reference(catalog, capabilities):
         "id": REFERENCE_TEMPLATE, "kind": "native", "metadata_schema_version": 2,
         "schema_version": 9, "version": 1, "provider_id": "irodori",
         "capability_id": "speech.generate",
-        "parameters": {**PARAMETERS, "reference_audio": REFERENCE_PARAMETER},
+        "parameters": {
+            **next(item["parameters"] for item in catalog["descriptors"]
+                   if type(item) is dict and item.get("id") == TEMPLATE),
+            "reference_audio": REFERENCE_PARAMETER,
+        },
         "input_roles": REFERENCE_ROLES,
         "output_roles": [{"port": "audio", "role": "audio", "media_kind": "audio"}],
         "speech": REFERENCE_PROOF, "qualification": "configured-http-contract",
@@ -137,6 +165,16 @@ def qualified_reference(catalog, capabilities):
         for route in capabilities["capabilities"]
         if type(route) is dict and route.get("id") == "speech.generate"
     )
+
+
+def speaker_controls_available(catalog, capabilities, reference=False):
+    qualifies = qualified_reference if reference else qualified_speech
+    if not qualifies(catalog, capabilities):
+        return False
+    template = REFERENCE_TEMPLATE if reference else TEMPLATE
+    parameters = next(item["parameters"] for item in catalog["descriptors"]
+                      if type(item) is dict and item.get("id") == template)
+    return all(key in parameters for key in SPEAKER_PARAMETERS)
 
 
 def checked_reference_build(result, parameters):
