@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import re
 import uuid
 import wave
@@ -31,7 +32,7 @@ async def test_studio_http_gateway_upload_reference_generate_and_retrieve(tmp_pa
         audio.setframerate(24000)
         audio.writeframes(b"\0\0" * 2400)
     data = buffer.getvalue()
-    uploaded, deleted = [], []
+    uploaded, deleted, speech_requests = [], [], []
 
     async def provider(request):
         if request.url.path == "/health":
@@ -51,6 +52,7 @@ async def test_studio_http_gateway_upload_reference_generate_and_retrieve(tmp_pa
             deleted.append(key)
             return httpx.Response(200, json={"id": key, "deleted": True})
         if request.url.path == "/v1/audio/speech":
+            speech_requests.append(json.loads(request.content))
             return httpx.Response(200, content=data, headers={"content-type": "audio/wav"})
         return httpx.Response(503)
 
@@ -73,12 +75,16 @@ async def test_studio_http_gateway_upload_reference_generate_and_retrieve(tmp_pa
 
     monkeypatch.setattr(gateway, "_connection", connection)
     try:
-        assert (await gateway.discover_speech())["referenceAvailable"] is True
+        discovery = await gateway.discover_speech()
+        assert discovery["referenceAvailable"] is True
+        assert discovery["speakerControlsAvailable"] is True
+        assert discovery["referenceSpeakerControlsAvailable"] is True
         reference = await gateway.upload_input(uuid.uuid4().hex, data, "audio/wav")
         assert reference["media_kind"] == "audio"
         recipe = await gateway.build_reference_speech({
             "text": "Reference", "caption": "", "seconds": 10.0, "steps": 40, "seed": 0,
             "reference_audio": reference["input_id"],
+            "cfg_scale_speaker": 0, "speaker_kv_scale": 1.5,
         })
         job = await gateway.submit(recipe)
         await controller.providers.get("irodori")._runs[job["provider_execution_id"]].worker
@@ -88,5 +94,7 @@ async def test_studio_http_gateway_upload_reference_generate_and_retrieve(tmp_pa
         part = await gateway.read_asset(asset["asset_id"], prepared["sha256"], 0, 256 * 1024)
         assert base64.b64decode(part["data_base64"]) == data
         assert uploaded == deleted and len(uploaded) == 1
+        assert speech_requests[0]["irodori"]["cfg_scale_speaker"] == 0
+        assert speech_requests[0]["irodori"]["speaker_kv_scale"] == 1.5
     finally:
         await controller.close()

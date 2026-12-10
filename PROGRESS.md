@@ -1,3 +1,9 @@
+# Speech speaker guidance — 2026-12-10
+
+Speech adds optional Speaker CFG and KV Scale fields, matched descriptor discovery, strict request/build validation and owned snapshots. Blank values preserve Irodori defaults and retained request identity. Older Controllers remain usable with blanks; unsupported overrides are rejected before submission. No database migration. Deploy the matched Generation package before using overrides; source tests do not certify live voice similarity.
+
+Tracking: [Studio #111](https://github.com/flamoris-jp/flamoris-studio/issues/111). Source/PR preparation only; publication and live acceptance remain separate.
+
 # Diagnostics release preparation — 2026-11-06
 
 - The operator authorizes PR #107 merge, immutable 1.3.1 publication and DECO PON rollout. Align package/image/workflow/owner/recipe versions and retain 1.3.0 update compatibility. No PostgreSQL schema change or generation replay.

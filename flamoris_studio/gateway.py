@@ -443,7 +443,10 @@ class GenerationGateway:
     async def discover_speech(self):
         if os.getenv("STUDIO_SPEECH_ENABLED", "false").lower() != "true":
             return {"available": False}
-        from .speech_contract import HTTP_PROOF, REFERENCE_PROOF, exact, qualified_speech, qualified_reference
+        from .speech_contract import (
+            HTTP_PROOF, REFERENCE_PROOF, exact, qualified_speech, qualified_reference,
+            speaker_controls_available,
+        )
 
         health = await self._json("system.health")
         if health.get("healthy") is not True:
@@ -465,8 +468,13 @@ class GenerationGateway:
                     for item in providers
                 ),
                 "referenceContract": REFERENCE_PROOF,
+                **({"speakerControlsAvailable": True}
+                   if speaker_controls_available(catalog, caps) else {}),
+                **({"referenceSpeakerControlsAvailable": True}
+                   if speaker_controls_available(catalog, caps, reference=True) else {}),
             }
-        return {"available": available}
+        return {"available": available, **({"speakerControlsAvailable": True}
+                if speaker_controls_available(catalog, caps) else {})}
 
     async def build_speech(self, parameters, proof=None):
         from .speech_contract import PROOF, TEMPLATE, checked_build

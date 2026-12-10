@@ -44,6 +44,54 @@ test('Speech parameters bound text, numbers and the exact browser-safe seed', ()
   expect(speechPayload({ ...form, seconds: '3.5' })?.seconds).toBe(3.5)
 })
 
+test('speaker guidance omits blanks, keeps zero CFG and validates finite ranges', () => {
+  const form = { ...initialSpeechDraft(), text: 'こんにちは' }
+  expect(speechPayload(form)).not.toHaveProperty('cfg_scale_speaker')
+  expect(speechPayload(form)).not.toHaveProperty('speaker_kv_scale')
+  expect(speechPayload({ ...form, cfgScaleSpeaker: '0', speakerKvScale: '1.25' })).toMatchObject({ cfg_scale_speaker: 0, speaker_kv_scale: 1.25 })
+  for (const changes of [{ cfgScaleSpeaker: '-1' }, { cfgScaleSpeaker: '11' }, { cfgScaleSpeaker: 'Infinity' },
+    { speakerKvScale: 'NaN' }, { speakerKvScale: '0' }, { speakerKvScale: '11' }]) {
+    expect(speechPayload({ ...form, ...changes })).toBeNull()
+  }
+})
+
+async function changeControl(label: string, value: string) {
+  const input = [...host.querySelectorAll('label')].find(item => item.textContent === label)!.querySelector('input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+test.each([false, true])('guidance fields reach the speech request with reference=%s', async reference => {
+  vi.mocked(api.speechDiscovery).mockResolvedValue({ available: true, referenceAvailable: true,
+    speakerControlsAvailable: true, referenceSpeakerControlsAvailable: true })
+  vi.spyOn(api, 'uploadReferenceAudio').mockResolvedValue({
+    id: 'reference-handle', available: true, mimeType: 'audio/wav', thumbnailUrl: null,
+  })
+  const send = vi.spyOn(api, 'speechSubmit').mockResolvedValue(created)
+  await show()
+  if (reference) await chooseReference()
+  await changeControl('Speaker CFG', '0')
+  await changeControl('KV Scale', '1.5')
+  await submit()
+  expect(send).toHaveBeenCalledExactlyOnceWith({ text: 'こんにちは', caption: '', seconds: null,
+    steps: 40, seed: 0, cfg_scale_speaker: 0, speaker_kv_scale: 1.5,
+    ...(reference ? { referenceInputId: 'reference-handle' } : {}) }, REQUEST, 'csrf')
+})
+
+test('older service rejects overrides in the UI until explicitly cleared', async () => {
+  const send = vi.spyOn(api, 'speechSubmit').mockResolvedValue(created)
+  await show()
+  await changeControl('Speaker CFG', '5')
+  await explainBlockedAction()
+  expect(send).not.toHaveBeenCalled()
+  await changeControl('Speaker CFG', '')
+  await submit()
+  expect(send).toHaveBeenCalledOnce()
+  expect(send.mock.calls[0][0]).not.toHaveProperty('cfg_scale_speaker')
+})
+
 test('unavailable Speech keeps the draft and does not submit', async () => {
   vi.mocked(api.speechDiscovery).mockResolvedValue({ available: false })
   const send = vi.spyOn(api, 'speechSubmit')

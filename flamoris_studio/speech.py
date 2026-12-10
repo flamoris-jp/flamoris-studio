@@ -17,7 +17,8 @@ from .db import Execution, SpeechRequestRecord
 from .gateway import GatewayError
 from .generation_requests import existing_request
 from .speech_contract import (
-    HTTP_PROOF, PROOF, REFERENCE_PROOF, REFERENCE_TEMPLATE, SpeechRequest, TEMPLATE, exact,
+    HTTP_PROOF, PROOF, REFERENCE_PROOF, REFERENCE_TEMPLATE, SPEAKER_PARAMETERS,
+    SpeechRequest, TEMPLATE, exact,
 )
 from .managed_inputs import check_input, owned_input, quota_guard, usable
 
@@ -69,6 +70,11 @@ def mount_speech(app, view, set_status):
         availability = await app.state.gateway.discover_speech()
         if type(availability) is not dict or availability.get("available") is not True:
             raise GatewayError("unavailable")
+        if any(getattr(input, key) is not None for key in SPEAKER_PARAMETERS):
+            control_key = ("referenceSpeakerControlsAvailable" if reference
+                           else "speakerControlsAvailable")
+            if availability.get(control_key) is not True:
+                raise HTTPException(422, "Speaker CFG and KV Scale are unavailable for this speech profile")
         if reference:
             if (availability.get("referenceAvailable") is not True
                     or not exact(availability.get("referenceContract"), REFERENCE_PROOF)):

@@ -120,3 +120,22 @@ roll out this matched pair together. No DB migration or provider configuration
 change is required. Automatic timing does not guarantee exact pronunciation or
 remove all unwanted words; listen to a short sample before producing narration.
 Existing owner/CSRF checks and unknown-submission no-replay fences remain.
+
+## Optional speaker guidance (1.3.3)
+
+Speech exposes **Speaker CFG** (`cfg_scale_speaker`, 0–10) and **KV Scale**
+(`speaker_kv_scale`, greater than 0 and at most 10). These are finite application
+bounds; they do not promise output quality. Leave either blank to omit its
+override and retain Irodori defaults. Speaker CFG 0 is explicit, not blank; KV
+Scale 0 is invalid. These controls guide reference-speaker conditioning and are
+ignored by the reviewed Irodori runtime without reference audio.
+
+Controller/Generation 1.4.1 advertises the exact optional numeric descriptors.
+Studio accepts the original descriptors too and rejects overrides on an older
+profile before creating an execution. New reference and no-reference descriptors
+must match each other. Explicit values are included in owned request snapshots,
+build echoes and request digests; changed values cannot replay a prior UUID.
+Blank/null controls retain the original request shape and historical UUID digest.
+No database migration, credential or GPU/runtime change is required. Roll out the
+matched Generation host before using the new fields. Real model/audio acceptance
+is separate from fake-provider source tests.

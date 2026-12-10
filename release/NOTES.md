@@ -1,3 +1,7 @@
+# flamoris-studio 1.3.3
+
+Speech adds optional Speaker CFG and KV Scale fields, matched descriptor discovery, strict request/build validation and owned snapshots. Blank values preserve Irodori defaults and retained request identity. Older Controllers remain usable with blanks; unsupported overrides are rejected before submission. No database migration. Deploy the matched Generation package before using overrides; source tests do not certify live voice similarity.
+
 # flamoris-studio 1.3.2
 
 Fix Image HTTP 422 after workflow selection by sending only the selected request contract fields. Preserve registered reference handles and declared-graph inputs without leaking editor draft fields into scalar or automatic requests. No database migration or new credentials. Compatible updates from 1.3.1 preserve configuration and stored data. Source tests do not certify actual GPU generation.
