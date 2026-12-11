@@ -40,6 +40,8 @@ from .login_throttle import admit_login
 from .external_import import catalog_guard, mount_external_import
 from .speech import mount_speech
 from .music import mount_music
+from .native_music import mount_native_music
+from .native_music_contract import checked_outputs as checked_native_music_outputs
 from .video import mount_video
 from .video_postprocess import mount_video_postprocess
 from .voice import mount_voice
@@ -277,6 +279,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
     mount_external_import(app, view)
     mount_speech(app, view, set_status)
     mount_music(app, view, set_status)
+    mount_native_music(app, view, set_status)
     mount_video(app, view, set_status)
     mount_video_postprocess(app, view, set_status)
     mount_voice(app, view, set_status)
@@ -899,7 +902,10 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
                 outputs[0].role != {"port": "audio", "role": "audio", "index": 0}):
             raise GatewayError("validation")
         if execution.category == "music":
-            checked_music_outputs(outputs, execution.operation, execution.request_snapshot)
+            if execution.operation in {"music.compose", "music.native.generate"}:
+                checked_native_music_outputs(outputs, execution.operation, execution.request_snapshot)
+            else:
+                checked_music_outputs(outputs, execution.operation, execution.request_snapshot)
         catalog_guard(db)
         # Lock the parent row to serialize concurrent catalog updates across processes.
         db.execute(text("SELECT id FROM executions WHERE id = :id FOR UPDATE"), {"id": execution.id})

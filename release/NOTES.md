@@ -1,3 +1,9 @@
+# flamoris-studio 1.5.0
+
+Connects native ComfyUI YuE2 to the Music workspace: compose ABC, load and edit an owned ABC result, then generate music with 25 validated controls and independent stage seeds. Preserves existing Music and LTX-Video/SeedVR2/RIFE/SeedVC editors. Matched pure Controller 1.6.0 specifications are pinned for production and tests.
+
+Native mode is default-disabled. Account/CSRF, request UUID/digest, immutable owned outputs, profile/session rechecks and unknown/no-replay fences remain. No DB migration, production setting change, model download or GPU activation. Installed node/model/ROCm and real audio/video/browser acceptance remain separate.
+
 # flamoris-studio 1.4.0
 
 Adds LTX video, SeedVR2 upscale, RIFE interpolation and SeedVC voice conversion workspaces. Matched Controller 1.5.0; operator enablement and live GPU acceptance remain separate.
