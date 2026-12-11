@@ -113,7 +113,7 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
     if (previous && uuid.test(previous)) { setPendingId(previous); setUncertain(true); recover(previous) }
     return () => { mounted.current = false; epoch.current += 1 }
   }, [])
-  useEffect(() => { if (execution && terminal.includes(execution.state)) { clearPending(); setPendingId(null); setUncertain(false) } }, [execution?.state])
+  useEffect(() => { if (execution && terminal.includes(execution.state)) { clearPending(); setPendingId(null); setUncertain(false) } }, [execution?.id, execution?.state])
   useEffect(() => {
     if (!execution || terminal.includes(execution.state) || execution.state === 'submission_unknown') return
     let live = true, inflight = false
@@ -182,7 +182,7 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
       <button className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Generate video'}</button>
     </form></div>
     <VideoPostprocess mode={tab === "generate" ? "upscale" : tab} visible={tab !== "generate"} csrf={csrf} execution={execution} locked={locked || working} authorized={authorized} onBusy={setBusy} onError={setError} onSubmit={async payload => {
-      if (locked || working || sending.current) return
+      if (locked || working || sending.current || !authorized()) return
       sending.current = true; const version = epoch.current, requestId = crypto.randomUUID()
       setBusy(true); setError(""); setPendingId(requestId)
       try { sessionStorage.setItem(storageKey, requestId) } catch { sending.current = false; setBusy(false); setPendingId(null); setError("Could not record request. Nothing submitted."); return }

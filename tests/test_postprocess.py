@@ -1,3 +1,5 @@
+import hashlib
+import time
 import uuid
 import pytest
 from flamoris_studio.postprocess_contract import descriptor, qualified, checked_build, RIFE, SEEDVR2
@@ -48,3 +50,39 @@ def test_owner_replay_and_upload(clients, monkeypatch):
     assert a.post(path,json=body,headers={"X-CSRF-TOKEN":ca}).json() == result.json()
     assert len(submissions) == 1
     assert a.delete("/api/generation/inputs/"+body["sourceInputId"],headers={"X-CSRF-TOKEN":ca}).status_code == 409
+
+
+@pytest.mark.parametrize("values", [
+    {"mode": "interpolate", "width": 1920},
+    {"mode": "upscale", "width": 1920, "height": 1920},
+    {"mode": "upscale", "width": 1919, "height": 1080},
+    {"mode": "upscale", "width": 1920},
+])
+def test_reject_invalid_mode_parameters(values):
+    with pytest.raises(ValueError):
+        Submission.model_validate({"requestId": str(uuid.uuid4()), "sourceInputId": str(uuid.uuid4()), **values})
+
+
+def test_use_existing_video_result_without_downloading_source(clients, monkeypatch):
+    from test_video import setup
+    a, b, gateway, factory, ca, cb, body, calls, submissions = setup(clients)
+    monkeypatch.setenv("STUDIO_VIDEO_POSTPROCESS_ENABLED", "true")
+    generated = a.post("/api/generation/video/jobs", json=body, headers={"X-CSRF-TOKEN":ca})
+    assert generated.status_code == 201, generated.text
+    asset = a.get("/api/executions/" + generated.json()["id"] + "/result").json()["assets"][0]
+    async def snapshot(asset_id):
+        key = uuid.uuid4().hex
+        receipt = {"input_id": key, "source_asset_id": asset_id, "mime_type": "video/mp4",
+                   "media_kind": "video", "size_bytes": 10, "sha256": hashlib.sha256(b"0123456789").hexdigest(),
+                   "created_at": time.time(), "expires_at": time.time() + 80000}
+        gateway.input_records[key] = receipt
+        return receipt
+    async def forbidden(*args, **kwargs):
+        pytest.fail("Video snapshot should stay upstream; no preview download")
+    gateway.create_input, gateway.prepare_asset, gateway.read_asset = snapshot, forbidden, forbidden
+    assert b.post("/api/generation/inputs", json={"assetId":asset["id"]}, headers={"X-CSRF-TOKEN":cb}).status_code == 404
+    made = a.post("/api/generation/inputs", json={"assetId":asset["id"]}, headers={"X-CSRF-TOKEN":ca})
+    assert made.status_code == 201, made.text
+    assert made.json()["mimeType"] == "video/mp4" and made.json()["thumbnailUrl"] is None
+    assert made.json()["sourceAssetId"] == asset["id"]
+    assert made.json()["available"]

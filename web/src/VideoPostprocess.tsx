@@ -3,7 +3,7 @@ import { api, type Asset, type Execution, type ManagedInput, type PostprocessInp
 
 type Mode = "upscale" | "interpolate"
 export function postprocessPayload(mode: Mode, source: ManagedInput | null, width: string, height: string, seed: string): PostprocessInput | null {
-  if (!source?.available || source.mimeType !== "video/mp4") return null
+  if (!source?.available || source.mimeType !== "video/mp4" || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(source.id)) return null
   if (mode === "interpolate") return { mode, sourceInputId: source.id }
   if (![width,height,seed].every(value => value.trim())) return null
   const w = Number(width), h = Number(height), s = Number(seed)
@@ -19,13 +19,15 @@ export default function VideoPostprocess({mode,visible,csrf,execution,locked,aut
   const [source,setSource] = useState<ManagedInput | null>(null)
   const [assets,setAssets] = useState<Asset[]>([])
   const [chosen,setChosen] = useState("")
+  const [nextOffset,setNextOffset] = useState<number | null>(null)
+  const [loadingAssets,setLoadingAssets] = useState(false)
   const [width,setWidth] = useState("1920"), [height,setHeight] = useState("1080"), [seed,setSeed] = useState("42")
   const mounted = useRef(false), busy = useRef(false)
   const current = () => mounted.current && authorized()
   async function refresh() {
     try {
       const [status,page] = await Promise.all([api.postprocessDiscovery(), api.assets(0,"video")])
-      if (current()) { setAvailability(status); setAssets(page.items.filter(item => item.mimeType === "video/mp4")) }
+      if (current()) { setAvailability(status); setAssets(page.items.filter(item => item.mimeType === "video/mp4")); setNextOffset(page.nextOffset) }
     } catch { if (current()) { setAvailability({upscale:false,interpolate:false}); onError("Postprocessing availability could not be checked.") } }
   }
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
@@ -40,6 +42,18 @@ export default function VideoPostprocess({mode,visible,csrf,execution,locked,aut
     } catch (failure) { if (current()) onError(failure instanceof Error ? failure.message : "Video input preparation failed.") }
     finally { busy.current = false; if (current()) onBusy(false) }
   }
+  async function loadMore() {
+    if (nextOffset === null || loadingAssets || locked || !current()) return
+    setLoadingAssets(true)
+    try {
+      const page = await api.assets(nextOffset, "video")
+      if (current()) {
+        setAssets(old => [...old, ...page.items.filter(item => item.mimeType === "video/mp4" && !old.some(existing => existing.id === item.id))])
+        setNextOffset(page.nextOffset)
+      }
+    } catch { if (current()) onError("Could not load more video Assets.") }
+    finally { if (current()) setLoadingAssets(false) }
+  }
   const previous = execution?.state === "completed" ? execution.assets.find(asset => asset.mimeType === "video/mp4") : undefined
   const payload = postprocessPayload(mode,source,width,height,seed)
   return <div hidden={!visible}><h2>{mode === "upscale" ? "SeedVR2 3B upscale" : "RIFE 4.26 frame interpolation"}</h2>
@@ -50,6 +64,7 @@ export default function VideoPostprocess({mode,visible,csrf,execution,locked,aut
       <fieldset disabled={locked || !availability[mode]}>
         <label>Upload MP4 (up to 8 MiB)<input type="file" accept=".mp4,video/mp4" onChange={event => { const file = event.target.files?.[0]; if (file) void prepare(() => api.uploadVideo(file,csrf)) }} /></label>
         <label>Choose video Asset<select value={chosen} onChange={event => setChosen(event.target.value)}><option value="">Select a video</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.displayName}</option>)}</select></label>
+        {nextOffset !== null && <button type="button" disabled={loadingAssets} onClick={loadMore}>Load more video Assets</button>}
         <button type="button" disabled={!chosen} onClick={() => prepare(() => api.createInput(chosen,csrf))}>Use selected Asset</button>
         {previous && <button type="button" onClick={() => prepare(() => api.createInput(previous.id,csrf))}>Use current video result</button>}
         <p role="status">{source?.available ? "Source video ready" : "Choose a source video."}</p>
