@@ -88,12 +88,12 @@ export function nativeYuE2Payload(draft: NativeYuE2Draft, limits: NativeYuE2Limi
   return payload
 }
 const groups: readonly [Group, string][] = [['request', 'Song and score'], ['composition', 'Composition'], ['semantic', 'Music generation'], ['acoustic', 'Audio synthesis']]
-export default function YuE2NativeControls({ draft, limits, disabled = false, onChange }: {
-  draft: NativeYuE2Draft; limits: NativeYuE2Limits; disabled?: boolean; onChange: (draft: NativeYuE2Draft) => void
+export default function YuE2NativeControls({ draft, limits, disabled = false, compositionOnly = false, onChange }: {
+  draft: NativeYuE2Draft; limits: NativeYuE2Limits; disabled?: boolean; compositionOnly?: boolean; onChange: (draft: NativeYuE2Draft) => void
 }) {
   if (!validNativeYuE2Limits(limits)) return <p role="status">Music controls unavailable</p>
   return <section aria-label="YuE2 native controls">{groups.map(([group, title]) =>
-    group === 'composition' && draft.score_source !== 'generate' ? null :
+    (compositionOnly && (group === 'semantic' || group === 'acoustic')) || (group === 'composition' && draft.score_source !== 'generate') ? null :
     <fieldset key={group} disabled={disabled}><legend>{title}</legend>{nativeYuE2Fields.filter(field => field.group === group && (field.key !== 'abc' || draft.score_source === 'provided')).map(field => {
       const change = (value: string) => onChange({ ...draft, [field.key]: value })
       return <label key={field.key}>{field.label}{field.kind === 'text' ?

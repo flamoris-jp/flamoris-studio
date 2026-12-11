@@ -1,33 +1,44 @@
-# YuE2 native Music controls: isolated source component
+# Native YuE2 composition and music in Studio
 
-The dedicated `web/src/YuE2NativeControls.tsx` component is a source-only companion
-to [Controller PR #47](https://github.com/flamoris-jp/flamoris-generation-controller/pull/47).
-It is not mounted in the existing Music editor and has no API/storage/submission
-path. Existing Music, Video and Speech contracts, common gateway and runtime
-configuration remain unchanged.
+This candidate connects the dedicated native YuE2 editor to the existing Music
+workspace, alongside the retained Music generation/transcription editor. Existing
+LTX, SeedVR2, RIFE and SeedVC screens/routes remain present. Native YuE2 is disabled
+unless `STUDIO_MUSIC_NATIVE_ENABLED=true` and the authenticated Controller exposes
+matched schema-15 `music-compose` / `music-native-generate` descriptors/capabilities.
+No production setting is changed by source installation.
 
-The component groups all 25 native YuE2 request/stage parameters into song/score,
-composition, music generation and audio synthesis. It preserves three independent
-explicit browser-safe seeds, nullable automatic semantic CFG versus explicit
-zero, text/byte bounds, operator duration/step ceilings and approved sampler/
-scheduler options. Numeric drafts retain strings until valid; empty/invalid seeds
-never silently become zero. Non-ASCII text uses Unicode scalar/UTF-8 limits
-matching Python, not JavaScript UTF-16 length.
+Studio imports only the matched pure Music DTO/control specifications from the
+pinned Controller library, never its runtime/provider implementations. Discovery
+checks exact schemas, stage controls, output roles, explicit operator bounds,
+profile digest and available capability routes; raw graphs/model paths are not
+sent to the browser. Existing schema-5 Music remains separately opt-in.
 
-Provided ABC is editable and preserved while toggling planning modes. Only the
-provided mode sends that ABC; generated/off requests send an empty string and
-leave routing to Controller. External ABC directives are rejected before making
-a payload. This is bounded text handling, not full ABC parsing or MIDI conversion.
-The synthetic fixture in `web/src/fixtures/yue2-native-controls.ts` is generated
-from Controller's preparation descriptor with generic operator limits. Tests
-check field coverage/defaults, independence, bounds and component interaction.
+The dedicated controls cover all 25 request/stage fields. Composition, music
+generation and audio synthesis have independent explicit browser-safe seeds and
+sampling controls. Nullable automatic semantic CFG differs from explicit zero.
+Provided ABC is editable and survives planning-mode toggles; off/generated modes
+send empty ABC. All text uses Unicode scalar/UTF-8 bounds. Existing owned ABC
+results can be loaded from the normal authenticated download route, with bounded
+streaming and fatal UTF-8 validation, then edited for another generation.
 
-Before mounting this component, match an enabled retained Controller music
-recipe and authenticate/validate its discovery descriptor at the Studio backend.
-Do not accept limits/capability claims directly from a browser. Reuse existing
-account/CSRF, request UUID/digest/unknown fences, immutable owned input snapshots,
-seed persistence and response-time publication checks. Account changes must remount
-the controlled editor and discard late callbacks as the existing Music editor
-does. No second execution authority, direct provider calls, or silent fallback.
-Real node/checkpoint execution, ABC/audio capture, output manifest/downloads,
-MIDI conversion, STEM separation and browser submission remain separate gates.
+`/api/generation/music/native/discovery`, `/jobs` and `/requests/{uuid}` preserve
+Studio accounts/session/CSRF, owner-scoped opaque executions, shared request UUID
+uniqueness and request digest checks. All explicit seeds and profile identity are
+saved before the single upstream submission. Profile/session/configuration are
+rechecked after build. Unknown submission retains its fence and is only recovered
+through owner-checked read-only lookup; neither browser nor server replays it.
+Signing out clears the native browser UUID with other workspaces; server records
+remain. Account remount/authorization checks discard late results and drafts.
+
+Composition requires ABC + metadata. Scored generation requires WAV + ABC +
+metadata; off-mode generation requires WAV + metadata. Exact role/MIME/index
+validation precedes catalog publication. Preview, cancellation, download and
+Assets ownership reuse existing routes. There is no DB migration, provider call,
+GPU switching, new job authority or hidden fallback in Studio.
+
+Synthetic tests cover the dedicated editor, score edits, all parameter mappings,
+unknown recovery, account exit, Controller HTTP/asset transfers, descriptor
+mismatch, CSRF/cross-account denial, request idempotency and changed profile after
+build. Together with existing LTX/SeedVR2/RIFE/SeedVC tests they qualify source
+integration only. Exact node/checkpoint approval, real model/ROCm execution,
+audio/video quality and browser acceptance remain joint operational work.

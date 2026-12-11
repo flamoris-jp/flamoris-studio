@@ -242,6 +242,20 @@ export const api = {
   musicDiscovery: () => request<MusicDiscovery>('/api/generation/music/discovery'),
   musicSubmit: (input: MusicInput | TranscriptionInput, operation: MusicOperation, requestId: string, csrf: string) => post<Execution>(`/api/generation/music/${operation}/jobs`, { ...input, requestId }, csrf),
   musicRequest: (requestId: string) => request<Execution>(`/api/generation/music/requests/${encodeURIComponent(requestId)}`),
+  nativeMusicDiscovery: () => request<{compose: boolean; generate: boolean; limits?: import('./YuE2NativeControls').NativeYuE2Limits}>('/api/generation/music/native/discovery'),
+  nativeMusicSubmit: (parameters: Record<string, unknown>, operation: 'compose' | 'generate', requestId: string, csrf: string) => post<Execution>('/api/generation/music/native/jobs', {parameters, operation, requestId}, csrf),
+  nativeMusicRequest: (id: string) => request<Execution>(`/api/generation/music/native/requests/${encodeURIComponent(id)}`),
+  nativeMusicScore: async (executionId: string, assetId: string) => {
+    const response = await fetch(`/api/executions/${encodeURIComponent(executionId)}/assets/${encodeURIComponent(assetId)}/download`, {credentials: 'same-origin', redirect: 'error'})
+    if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'text/vnd.abc' || !response.body) throw new Error('Score unavailable')
+    const reader = response.body.getReader(), chunks: Uint8Array[] = []; let size = 0
+    try {
+      while (true) { const {done, value} = await reader.read(); if (done) break; size += value.length; if (size > 131072) { await reader.cancel(); throw new Error('Score too large') }; chunks.push(value) }
+    } finally { reader.releaseLock() }
+    const bytes = new Uint8Array(size); let offset = 0
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length }
+    return new TextDecoder('utf-8', {fatal: true}).decode(bytes)
+  },
   voiceDiscovery: () => request<{ available: boolean }>("/api/generation/voice/discovery"),
   voiceSubmit: (input: VoiceInput, requestId: string, csrf: string) => post<Execution>("/api/generation/voice/jobs", { ...input, requestId }, csrf),
   voiceRequest: (id: string) => request<Execution>(`/api/generation/voice/requests/${encodeURIComponent(id)}`),

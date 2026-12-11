@@ -537,6 +537,16 @@ class GenerationGateway:
             operation,
         )
 
+    async def discover_native_music(self):
+        from .native_music_contract import qualified
+        if os.getenv("STUDIO_MUSIC_NATIVE_ENABLED", "false").lower() != "true":
+            return {"compose": False, "generate": False}
+        return qualified(await self._json("workflows.list"), await self._json("capabilities.list"), await self._json("system.health"))
+
+    async def build_native_music(self, parameters, operation, profile_digest):
+        from .native_music_contract import TEMPLATES, checked_build
+        return checked_build(await self._json("workflows.build", {"template": TEMPLATES[operation], "parameters": parameters}), parameters, operation, profile_digest)
+
     async def discover_voice(self):
         from .voice_contract import qualified
         health = await self._json("system.health")
