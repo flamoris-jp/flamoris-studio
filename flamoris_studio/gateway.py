@@ -370,6 +370,18 @@ class GenerationGateway:
                 descriptor.update(selectable=False, reason="reference_models_unavailable")
         return {"available": any(item["selectable"] for item in descriptors), "workflows": descriptors, "managedInputReady": managed}
 
+    async def discover_postprocess(self):
+        from .postprocess_contract import qualified
+        health = await self._json("system.health")
+        caps = await self._json("capabilities.list")
+        catalog = await self._json("workflows.list")
+        return qualified(catalog, caps, health)
+
+    async def build_postprocess(self, template, parameters):
+        from .postprocess_contract import checked_build
+        result = await self._json("workflows.build", {"template": template, "parameters": parameters})
+        return checked_build(result, template, parameters)
+
     async def create_input(self, asset_id):
         return await self._json("inputs.create", {"asset_id": asset_id})
 
@@ -379,7 +391,7 @@ class GenerationGateway:
             or not re.fullmatch(r"[0-9a-f]{32}", upload_id)
             or not isinstance(data, bytes)
             or not 0 < len(data) <= 8 * 1024**2
-            or mime_type not in {"image/png", "image/jpeg", "image/webp", "audio/wav"}
+            or mime_type not in {"image/png", "image/jpeg", "image/webp", "audio/wav", "video/mp4"}
         ):
             raise GatewayError("validation")
         if os.getenv("STUDIO_GENERATION_NAMESPACE", ""):
@@ -524,6 +536,17 @@ class GenerationGateway:
             parameters,
             operation,
         )
+
+    async def discover_voice(self):
+        from .voice_contract import qualified
+        health = await self._json("system.health")
+        caps = await self._json("capabilities.list")
+        catalog = await self._json("workflows.list")
+        return {"available": qualified(catalog, caps, health)}
+
+    async def build_voice(self, parameters):
+        from .voice_contract import TEMPLATE, checked_build
+        return checked_build(await self._json("workflows.build", {"template": TEMPLATE, "parameters": parameters}), parameters)
 
     async def status(self, job_id: str):
         return await self._json("jobs.status", {"job_id": job_id})

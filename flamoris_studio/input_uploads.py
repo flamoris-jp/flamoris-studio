@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import os
 from datetime import datetime, timezone
 
 from fastapi import Depends, HTTPException, Request
@@ -16,7 +17,7 @@ from .managed_inputs import input_view, owned_input, reserve, validate_metadata,
 
 MAX_UPLOAD_BYTES = 8 * 1024**2
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
-UPLOAD_TYPES = IMAGE_TYPES | {"audio/wav"}
+UPLOAD_TYPES = IMAGE_TYPES | {"audio/wav", "video/mp4"}
 
 
 async def publish_upload(app, db, row, data):
@@ -79,8 +80,8 @@ def mount_input_uploads(app):
     @app.post("/api/generation/inputs/upload", status_code=201)
     async def upload_image(request: Request, db=Depends(database), user_id=Depends(authenticated_user)):
         mime = request.headers.get("content-type", "").lower()
-        if mime not in UPLOAD_TYPES:
-            raise HTTPException(415, "Choose a PNG, JPEG, WebP image or PCM16 WAV audio")
+        if mime not in UPLOAD_TYPES or (mime == "video/mp4" and os.getenv("STUDIO_VIDEO_POSTPROCESS_ENABLED", "false").lower() != "true"):
+            raise HTTPException(415, "Choose a supported image, WAV or enabled MP4 input")
         length = request.headers.get("content-length")
         if length is not None and (len(length) > 10 or not length.isascii()
                                    or not length.isdigit() or not 0 < int(length) <= MAX_UPLOAD_BYTES):
