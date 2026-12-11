@@ -3,6 +3,7 @@ import { api, HTTPFailure, type Execution, type ParameterSpec, type VideoDiscove
 import { ResultPreview } from './Gallery'
 import { legalSeed, parameterProblem, ReferencePicker, seedDomain, validValue } from './WorkflowImage'
 import { useActionFeedback, type ReportProblem } from './ActionFeedback'
+import VideoPostprocess from "./VideoPostprocess"
 
 export type VideoDraft = Partial<VideoInput>
 const terminal = ['completed', 'failed', 'cancelled', 'busy']
@@ -55,6 +56,7 @@ function Field({ name, spec, value, disabled, update, frameStep = 4 }: { name: s
 export default function Video({ csrf, accountKey, execution, onExecution, authorized = () => true }: {
   csrf: string; accountKey: string; execution: Execution | null; onExecution: (value: Execution | null) => void; authorized?: () => boolean
 }) {
+  const [tab, setTab] = useState<"generate" | "upscale" | "interpolate">("generate")
   const [discovery, setDiscovery] = useState<VideoDiscovery>({ available: false, workflows: [], managedInputReady: false })
   const [form, setForm] = useState<VideoDraft>({})
   const [checking, setChecking] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState('')
@@ -96,7 +98,10 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
   async function recover(requestId: string) {
     const version = epoch.current
     try {
-      const value = await api.videoRequest(requestId)
+      const value = await api.videoRequest(requestId).catch(failure => {
+        if (failure instanceof HTTPFailure && failure.status === 404) return api.postprocessRequest(requestId)
+        throw failure
+      })
       if (!current(version)) return
       onExecution(value); window.location.hash = `execution/${value.id}`; setUncertain(false); setError('')
     } catch { if (current(version)) setError('The previous Video submission cannot be confirmed yet. No resubmission was made.') }
@@ -108,7 +113,7 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
     if (previous && uuid.test(previous)) { setPendingId(previous); setUncertain(true); recover(previous) }
     return () => { mounted.current = false; epoch.current += 1 }
   }, [])
-  useEffect(() => { if (execution && terminal.includes(execution.state)) { clearPending(); setPendingId(null); setUncertain(false) } }, [execution?.state])
+  useEffect(() => { if (execution && terminal.includes(execution.state)) { clearPending(); setPendingId(null); setUncertain(false) } }, [execution?.id, execution?.state])
   useEffect(() => {
     if (!execution || terminal.includes(execution.state) || execution.state === 'submission_unknown') return
     let live = true, inflight = false
@@ -126,7 +131,8 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
     }, 2500)
     return () => { live = false; clearInterval(timer) }
   }, [execution?.id, execution?.state])
-  return <section className="panel"><span className="eyebrow">VIDEO</span><h2>Animate an image</h2><p>Choose a start image and describe the motion.</p>
+  return <section className="panel"><span className="eyebrow">VIDEO</span><div className="row" aria-label="Video operation">{(["generate","upscale","interpolate"] as const).map(value => <button key={value} type="button" aria-pressed={tab === value} disabled={locked || working} onClick={() => setTab(value)}>{({generate:"Generate",upscale:"SeedVR2 Upscale",interpolate:"RIFE Interpolate"})[value]}</button>)}</div>
+    <div hidden={tab !== "generate"}><h2>Animate an image</h2><p>Choose a start image and describe the motion.</p>
     <div className="row"><label>Video recipe<select disabled={locked || working} value={form.workflowId ?? ''} onChange={event => {
       const selected = discovery.workflows.find(recipe => recipe.id === event.target.value)
       if (selected) { setForm(videoDraft(selected)); setReferences({}); setError('') }
@@ -174,7 +180,18 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
       {uncertain && pendingId && <button type="button" disabled={busy} onClick={() => recover(pendingId)}>Check previous request</button>}
       {validation.feedback}
       <button className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Generate video'}</button>
-    </form>
+    </form></div>
+    <VideoPostprocess mode={tab === "generate" ? "upscale" : tab} visible={tab !== "generate"} csrf={csrf} execution={execution} locked={locked || working} authorized={authorized} onBusy={setBusy} onError={setError} onSubmit={async payload => {
+      if (locked || working || sending.current || !authorized()) return
+      sending.current = true; const version = epoch.current, requestId = crypto.randomUUID()
+      setBusy(true); setError(""); setPendingId(requestId)
+      try { sessionStorage.setItem(storageKey, requestId) } catch { sending.current = false; setBusy(false); setPendingId(null); setError("Could not record request. Nothing submitted."); return }
+      try { const value = await api.postprocessSubmit(payload, requestId, csrf); if (current(version)) { onExecution(value); window.location.hash = `execution/${value.id}` } }
+      catch (failure) { if (current(version)) { if (failure instanceof HTTPFailure && failure.status < 500 && failure.status !== 401) { clearPending(); setPendingId(null); setError(failure.message) } else { setUncertain(true); setError("Submission unconfirmed. Check previous request; no automatic retry.") } } }
+      finally { sending.current = false; if (current(version)) setBusy(false) }
+    }} />
+    {tab !== "generate" && error && <p role="alert" className="error">{error}</p>}
+    {tab !== "generate" && uncertain && pendingId && <button type="button" onClick={() => recover(pendingId)}>Check previous request</button>}
     {execution && <div className="results"><h3>Video result</h3><span className="badge">{execution.state.replaceAll('_', ' ')}</span>
       {execution.state === 'busy' && <p>The generation service is busy; no new generation was accepted.</p>}
       {['unknown', 'submission_unknown'].includes(execution.state) && <p>The generation outcome is uncertain. No automatic resubmission was made.</p>}

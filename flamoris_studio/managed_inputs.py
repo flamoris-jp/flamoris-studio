@@ -144,7 +144,7 @@ def validate_metadata(raw, row, *, creating=False):
         reject("provenance")
     if (type(raw.get("mime_type")) is not str or type(raw.get("media_kind")) is not str
         or (raw["mime_type"], raw["media_kind"]) not in {
-            ("image/png", "image"), ("image/jpeg", "image"), ("image/webp", "image"), ("audio/wav", "audio")}
+            ("image/png", "image"), ("image/jpeg", "image"), ("image/webp", "image"), ("audio/wav", "audio"), ("video/mp4", "video")}
         or row.mime_type is not None and raw["mime_type"] != row.mime_type):
         reject("media")
     if type(raw.get("size_bytes")) is not int or not 0 < raw["size_bytes"] <= 64 * 1024**2:
@@ -419,7 +419,7 @@ async def create_snapshot(app, db, row, content_reader):
         db.commit()  # Preserve private identity for bounded compensation/recovery.
         locator = None
         try:
-            if row.mime_type == "audio/wav":
+            if row.mime_type in {"audio/wav", "video/mp4"}:
                 # WAV snapshots stay upstream. No full audio copy or image thumbnail.
                 row.state = "live"
                 row.thumbnail_locator = None
