@@ -15,7 +15,7 @@ dependencies = ["flamoris-update-core[owner] @ https://github.com/flamoris-jp/fl
 
 [project.optional-dependencies]
 test = [
-  "flamoris-generation-controller[http] @ https://github.com/flamoris-jp/flamoris-generation-controller/archive/025fc051d930bf88b9ca9ac8162d33dd8374eade.zip",
+  "flamoris-generation-controller[http] @ https://github.com/flamoris-jp/flamoris-generation-controller/archive/533268d31377da5a41cec8cecd2c7b9630037d74.zip",
   "pytest>=8,<10", "pytest-asyncio>=1,<2", "httpx>=0.28,<1",
   "flamoris-ai-agent @ https://github.com/flamoris-jp/flamoris-ai-agent/archive/8ac1e9555355a5cbb255e8939f43ad041a0d221c.zip",
 ]
