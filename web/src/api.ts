@@ -22,6 +22,7 @@ export type MusicOperation = 'generate' | 'transcribe'
 export type MusicInput = { style: string; lyrics: string; seconds: number; steps: number; seed: number | null; lm_seed: number | null }
 export type TranscriptionInput = { referenceInputId: string; max_seconds: number; melody_only: boolean }
 export type MusicDiscovery = { generate: boolean; transcribe: boolean }
+export type VoiceInput = { sourceInputId: string; referenceInputId: string; mode: "speech" | "singing"; diffusion_steps: number; length_adjust: number; inference_cfg_rate: number; auto_f0_adjust: boolean; semi_tone_shift: number }
 export type SpeechInput = { text: string; caption: string; seconds: number | null; steps: number; seed: number | null; referenceInputId?: string; cfg_scale_speaker?: number; speaker_kv_scale?: number }
 
 const receiptMessages = new Map(Object.entries({
@@ -241,6 +242,9 @@ export const api = {
   musicDiscovery: () => request<MusicDiscovery>('/api/generation/music/discovery'),
   musicSubmit: (input: MusicInput | TranscriptionInput, operation: MusicOperation, requestId: string, csrf: string) => post<Execution>(`/api/generation/music/${operation}/jobs`, { ...input, requestId }, csrf),
   musicRequest: (requestId: string) => request<Execution>(`/api/generation/music/requests/${encodeURIComponent(requestId)}`),
+  voiceDiscovery: () => request<{ available: boolean }>("/api/generation/voice/discovery"),
+  voiceSubmit: (input: VoiceInput, requestId: string, csrf: string) => post<Execution>("/api/generation/voice/jobs", { ...input, requestId }, csrf),
+  voiceRequest: (id: string) => request<Execution>(`/api/generation/voice/requests/${encodeURIComponent(id)}`),
   speechDiscovery: () => request<{ available: boolean; referenceAvailable?: boolean; speakerControlsAvailable?: boolean; referenceSpeakerControlsAvailable?: boolean }>('/api/generation/speech/discovery'),
   speechSubmit: (input: SpeechInput, requestId: string, csrf: string) => post<Execution>('/api/generation/speech/jobs', { ...input, requestId }, csrf),
   speechRequest: (requestId: string) => request<Execution>(`/api/generation/speech/requests/${encodeURIComponent(requestId)}`),

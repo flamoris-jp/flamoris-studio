@@ -42,6 +42,7 @@ from .speech import mount_speech
 from .music import mount_music
 from .video import mount_video
 from .video_postprocess import mount_video_postprocess
+from .voice import mount_voice
 from .asset_catalog import category_expression
 from .music_contract import checked_music_outputs
 
@@ -278,6 +279,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
     mount_music(app, view, set_status)
     mount_video(app, view, set_status)
     mount_video_postprocess(app, view, set_status)
+    mount_voice(app, view, set_status)
 
     @app.exception_handler(GatewayError)
     async def gateway_error(_, exc: GatewayError):
@@ -299,7 +301,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
             except HTTPException:
                 return JSONResponse({"error": "Invalid request token."}, status_code=403)
         response = await call_next(request)
-        if request.url.path.startswith(("/api/assistant/", "/api/intelligence/", "/api/generation/inputs", "/api/generation/speech/", "/api/generation/music/", "/api/generation/video/", "/api/generation/external-import")):
+        if request.url.path.startswith(("/api/assistant/", "/api/intelligence/", "/api/generation/inputs", "/api/generation/speech/", "/api/generation/music/", "/api/generation/video/", "/api/generation/voice/", "/api/generation/external-import")):
             response.headers["Cache-Control"] = "private, no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
         return response

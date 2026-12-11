@@ -537,6 +537,17 @@ class GenerationGateway:
             operation,
         )
 
+    async def discover_voice(self):
+        from .voice_contract import qualified
+        health = await self._json("system.health")
+        caps = await self._json("capabilities.list")
+        catalog = await self._json("workflows.list")
+        return {"available": qualified(catalog, caps, health)}
+
+    async def build_voice(self, parameters):
+        from .voice_contract import TEMPLATE, checked_build
+        return checked_build(await self._json("workflows.build", {"template": TEMPLATE, "parameters": parameters}), parameters)
+
     async def status(self, job_id: str):
         return await self._json("jobs.status", {"job_id": job_id})
 
