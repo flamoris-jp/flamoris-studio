@@ -296,3 +296,20 @@ def test_revoked_session_cannot_receive_cached_result_after_upstream_failure(cli
     gateway.assets = unavailable
     response = a.get(f"/api/executions/{made['id']}/result")
     assert response.status_code == 401
+
+
+def test_ltx_uses_its_own_frame_grid_and_geometry():
+    raw = descriptor()
+    raw["video"]["profile"] = "ltx-video-v1"
+    raw["parameters"]["width"]["default"] = 768
+    raw["parameters"]["height"]["default"] = 416
+    raw["parameters"]["frames"].update(default=81, minimum=9)
+    item = normalize_video_descriptor(raw)
+    assert item["parameters"]["width"]["multiple_of"] == 32
+    images = {"start_image": str(uuid.uuid4())}
+    assert video_parameters(item, {"imageInputs": images})["frames"] == 81
+    for changes in ({"frames": 85}, {"width": 752}, {"frames": 5}):
+        with pytest.raises(ValueError):
+            video_parameters(item, {"imageInputs": images, "additionalParameters": changes})
+    raw["video"]["mode"] = "flf2v"
+    assert normalize_video_catalog({"descriptors": [raw]}) == []

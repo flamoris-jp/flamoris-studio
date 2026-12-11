@@ -185,3 +185,17 @@ async function explainBlockedAction() {
   expect(host.textContent).toContain('No request was sent.')
   if (before !== null) expect(api.videoSubmit).toHaveBeenCalledTimes(before)
 }
+
+
+test('LTX accepts its own 8n+1 frame grid and rejects other geometry', () => {
+  const value = structuredClone(item)
+  value.video.profile = 'ltx-video-v1'
+  value.parameters.width = { ...value.parameters.width, multiple_of: 32 }
+  value.parameters.height = { ...value.parameters.height, default: 416, multiple_of: 32 }
+  value.parameters.frames = { ...value.parameters.frames, minimum: 9 }
+  const form = { ...videoDraft(value), imageInputs: { start_image: HANDLE } }
+  expect(videoPayload(form, value)?.additionalParameters.frames).toBe(81)
+  for (const changes of [{ frames: 85 }, { width: 752 }, { frames: 5 }]) {
+    expect(videoPayload({ ...form, additionalParameters: { ...form.additionalParameters, ...changes } }, value)).toBeNull()
+  }
+})

@@ -29,11 +29,12 @@ export function videoPayload(form: VideoDraft, item?: VideoWorkflow, report?: Re
   const { width, height, frames, fps } = additionalParameters
   if ([width, height, frames, fps].some(value => typeof value !== 'number' || !Number.isSafeInteger(value))) return fail('Width, height, frames and frame rate: enter whole numbers.')
   const [w, h, n, rate] = [width, height, frames, fps] as number[]
-  const h3 = item.video.profile === 'minimax-h3-video-v1', dimensionStep = h3 ? 32 : 16
-  if (!['wan-video-v1', 'minimax-h3-video-v1'].includes(item.video.profile)) return fail('Video recipe: this generation profile is not supported.')
+  const h3 = item.video.profile === 'minimax-h3-video-v1', ltx = item.video.profile === 'ltx-video-v1', dimensionStep = h3 || ltx ? 32 : 16
+  if (ltx && item.video.mode !== 'i2v') return fail('LTX requires the image-to-video profile.')
+  if (!['wan-video-v1', 'minimax-h3-video-v1', 'ltx-video-v1'].includes(item.video.profile)) return fail('Video recipe: this generation profile is not supported.')
   if (w < 64 || w > 1024 || h < 64 || h > 1024 || w % dimensionStep || h % dimensionStep) return fail(`Width and height: use whole numbers from 64 to 1024 in multiples of ${dimensionStep}.`)
   if (w * h > 832 * 832) return fail('Video size: width × height must not exceed 692224 pixels. Reduce either dimension.')
-  if (n < 5 || n > 161 || (h3 ? n % 17 !== 5 : n % 4 !== 1)) return fail(h3 ? 'Frames: use 5, 22, 39 and so on, up to 158.' : 'Frames: use 5, 9, 13 and so on, up to 161.')
+  if (n < (ltx ? 9 : 5) || n > 161 || (h3 ? n % 17 !== 5 : n % (ltx ? 8 : 4) !== 1)) return fail(h3 ? 'Frames: use 5, 22, 39 and so on, up to 158.' : ltx ? 'Frames: use 9, 17, 25 and so on, up to 161.' : 'Frames: use 5, 9, 13 and so on, up to 161.')
   if (h3 && rate !== 24) return fail('Frames per second: MiniMax H3 requires 24.')
   if (rate < 1 || rate > 32) return fail('Frames per second: use a whole number from 1 to 32.')
   if (n / rate > 10.1) return fail('Clip duration: use at most 10.1 seconds. Reduce frames or increase the frame rate.')
@@ -160,11 +161,12 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
             setForm(old => { const images = { ...old.imageInputs }; if (id) images[role] = id; else delete images[role]; return { ...old, imageInputs: images } })
           }} />)}
         {Object.entries(item.parameters).filter(([, spec]) => spec.role === 'prompt').map(([name, spec]) => <Field key={name} name={name} spec={spec} value={form.additionalParameters?.[name] ?? spec.default} disabled={locked} update={value => update(name, value)} />)}
-        <div className="row">{['width', 'height', 'frames', 'fps', 'seed'].filter(name => item.parameters[name]).map(name => <Field key={name} name={name} spec={item.parameters[name]} value={form.additionalParameters?.[name]} disabled={locked} frameStep={item.video.profile === 'minimax-h3-video-v1' ? 17 : 4} update={value => update(name, value)} />)}
+        <div className="row">{['width', 'height', 'frames', 'fps', 'seed'].filter(name => item.parameters[name]).map(name => <Field key={name} name={name} spec={item.parameters[name]} value={form.additionalParameters?.[name]} disabled={locked} frameStep={item.video.profile === 'minimax-h3-video-v1' ? 17 : item.video.profile === 'ltx-video-v1' ? 8 : 4} update={value => update(name, value)} />)}
           {item.parameters.seed && <button type="button" disabled={locked} onClick={() => update('seed', legalSeed(item.parameters.seed))}>Random seed</button>}</div>
         <p role="status">{Number.isFinite(duration) && duration > 0 ? `Clip duration: ${duration.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')} seconds` : 'Choose a valid frame count and frame rate.'}</p>
         <small>{item.video.profile === 'minimax-h3-video-v1'
           ? 'MiniMax H3: dimensions use steps of 32 pixels; frames use 5, 22, 39… up to 158 at 24 fps. Output is a silent video.'
+          : item.video.profile === 'ltx-video-v1' ? 'LTX: dimensions use steps of 32 pixels; frames use 9, 17, 25… up to 161. Output is a silent video.'
           : 'Dimensions use steps of 16 pixels. Frame count uses 5, 9, 13… up to 161; clips are limited to 10.1 seconds.'}</small>
         <details><summary>Advanced settings</summary>{Object.entries(item.parameters).filter(([name, spec]) => spec.role !== 'prompt' && spec.role !== 'managed_input' && !['width', 'height', 'frames', 'fps', 'seed'].includes(name)).map(([name, spec]) => <Field key={name} name={name} spec={spec} value={form.additionalParameters?.[name] ?? spec.default} disabled={locked} update={value => update(name, value)} />)}</details>
       </>}
