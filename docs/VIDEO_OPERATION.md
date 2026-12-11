@@ -117,3 +117,15 @@ MP4 with some foot ghosting. It proves the upstream path, not this Studio UI's
 deployment/browser acceptance, production quality, or FLF2V fidelity. Record
 those outcomes separately after deploying the reviewed Studio release; keep
 operator topology and user media out of public source and Issues.
+
+
+## LTX I2V profile (initial source slice)
+
+The Video editor additionally recognizes `ltx-video-v1` from the matching
+Controller version-4 declaration. Only I2V is accepted. Dimensions use multiples
+of 32, the frame grid is 9, 17, 25 ... 161, and the integer FPS range remains
+1–32. Existing area, duration, managed start image and ownership limits remain.
+The descriptor supplies the actual prompt and advanced parameters. Studio does
+not infer a model, register an arbitrary graph or activate the provider.
+Matching Controller packaging, full integration tests, a reviewed production
+API export and browser/GPU acceptance remain necessary.
