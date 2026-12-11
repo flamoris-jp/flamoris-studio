@@ -1,5 +1,7 @@
 # FLAMORIS Studio
 
+Version 1.5.0 connects [native YuE2 composition and music](docs/YUE2_NATIVE_CONTROLS.md) to the Music workspace alongside LTX, SeedVR2, RIFE and SeedVC. Native operation remains opt-in; software CI does not establish real GPU/browser acceptance.
+
 Controller #26 adds [declarative image ComfyWorkFlow registration](https://github.com/flamoris-jp/flamoris-generation-controller/blob/main/docs/DECLARED_COMFY.md) with installed-node validation and descriptor-driven Studio Image controls. Prepared source target: Controller / Generation MCP / Studio 1.1.0 plus the matched Hub catalog; live acceptance remains pending.
 
 The dedicated [Raw Intelligence editor](docs/RAW_INTELLIGENCE.md) executes the
