@@ -41,6 +41,7 @@ from .external_import import catalog_guard, mount_external_import
 from .speech import mount_speech
 from .music import mount_music
 from .video import mount_video
+from .video_postprocess import mount_video_postprocess
 from .asset_catalog import category_expression
 from .music_contract import checked_music_outputs
 
@@ -276,6 +277,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
     mount_speech(app, view, set_status)
     mount_music(app, view, set_status)
     mount_video(app, view, set_status)
+    mount_video_postprocess(app, view, set_status)
 
     @app.exception_handler(GatewayError)
     async def gateway_error(_, exc: GatewayError):
@@ -507,8 +509,10 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
         if asset is None:
             raise HTTPException(404)
         owned(db, asset.execution_id, user_id)
-        if (asset.mime_type, asset.media_kind) not in {("image/png", "image"), ("image/jpeg", "image"), ("image/webp", "image"), ("audio/wav", "audio")} or (asset.mime_type == "audio/wav" and os.getenv("STUDIO_MUSIC_ENABLED", "false").lower() != "true"):
+        if (asset.mime_type, asset.media_kind) not in {("image/png", "image"), ("image/jpeg", "image"), ("image/webp", "image"), ("audio/wav", "audio"), ("video/mp4", "video")} or (asset.mime_type == "audio/wav" and os.getenv("STUDIO_MUSIC_ENABLED", "false").lower() != "true"):
             raise HTTPException(422, "Unsupported reference Asset")
+        if asset.mime_type == "video/mp4" and os.getenv("STUDIO_VIDEO_POSTPROCESS_ENABLED", "false").lower() != "true":
+            raise HTTPException(422, "Video postprocessing is disabled")
         row = reserve(db, user_id, asset, app.state.input_limits)
         async def source_bytes():
             current = owned_asset(db, asset.execution_id, asset.id, user_id)

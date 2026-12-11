@@ -2,6 +2,7 @@ export type Session = { authenticated: boolean; userName: string | null; csrfTok
 export type Model = { id: string; name: string }
 export type ParameterSpec = { type: string; label?: string; model_kind?: string; role?: string; required?: boolean; default?: unknown; minimum?: number; maximum?: number; multiple_of?: number; enum?: (string | number | boolean)[]; pattern?: string; min_length?: number; max_length?: number; max_items?: number; min_items?: number; max_bytes?: number }
 export type Workflow = { id: string; kind: string; name: string; selectable: boolean; referenceRoles?: string[]; recipeSchema?: number; liveProviderVerified?: boolean | null; reason: string | null; definitionVersion: number | null; definitionDigest: string | null; image: { mode: string; profile: string; dimensions: { mode: string; width?: number; height?: number } }; parameters: Record<string, ParameterSpec> }
+export type PostprocessInput = { sourceInputId: string; mode: "interpolate" | "upscale"; width?: number; height?: number; seed?: number }
 export type ManagedInput = { id: string; mimeType?: string; sizeBytes?: number; available: boolean; expiresAt?: string; thumbnailUrl: string | null; sourceAssetId?: string | null }
 export type Discovery = { available: boolean; templates: string[]; checkpoints: Model[]; loras: Model[]; workflows?: Workflow[]; managedInputReady?: boolean }
 export type VideoWorkflow = Omit<Workflow, 'image'> & { video: { profile: 'wan-video-v1' | 'minimax-h3-video-v1' | 'ltx-video-v1'; mode: 'i2v' | 'flf2v' } }
@@ -225,6 +226,15 @@ export const api = {
   changePassword: (currentPassword: string, newPassword: string, confirmPassword: string, csrf: string) =>
     post<{ ok: boolean }>('/api/account/password', { currentPassword, newPassword, confirmPassword }, csrf),
   discovery: () => request<Discovery>('/api/generation/image/discovery'),
+  postprocessDiscovery: () => request<{ interpolate: boolean; upscale: boolean }>("/api/generation/video/postprocess/discovery"),
+  postprocessSubmit: (input: PostprocessInput, requestId: string, csrf: string) => post<Execution>("/api/generation/video/postprocess/jobs", { ...input, requestId }, csrf),
+  postprocessRequest: (id: string) => request<Execution>(`/api/generation/video/postprocess/requests/${encodeURIComponent(id)}`),
+  uploadVideo: async (file: File, csrf: string) => {
+    if (!/\.mp4$/i.test(file.name) || file.size < 1 || file.size > 8 * 1024 * 1024) throw new Error("Choose an MP4 up to 8 MiB.")
+    const controller = new AbortController(), deadline = globalThis.setTimeout(() => controller.abort(), 100000)
+    try { return await request<ManagedInput>("/api/generation/inputs/upload", { method: "POST", headers: { "Content-Type": "video/mp4", "X-CSRF-TOKEN": csrf }, body: file, signal: controller.signal }) }
+    finally { globalThis.clearTimeout(deadline) }
+  },
   videoDiscovery: () => request<VideoDiscovery>('/api/generation/video/discovery'),
   videoSubmit: (input: VideoInput, requestId: string, csrf: string) => post<Execution>('/api/generation/video/jobs', { ...input, requestId }, csrf),
   videoRequest: (requestId: string) => request<Execution>(`/api/generation/video/requests/${encodeURIComponent(requestId)}`),
