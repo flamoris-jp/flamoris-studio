@@ -1,3 +1,7 @@
+# flamoris-studio 1.4.0
+
+Adds LTX video, SeedVR2 upscale, RIFE interpolation and SeedVC voice conversion workspaces. Matched Controller 1.5.0; operator enablement and live GPU acceptance remain separate.
+
 # flamoris-studio 1.3.3
 
 Speech adds optional Speaker CFG and KV Scale fields, matched descriptor discovery, strict request/build validation and owned snapshots. Blank values preserve Irodori defaults and retained request identity. Older Controllers remain usable with blanks; unsupported overrides are rejected before submission. No database migration. Deploy the matched Generation package before using overrides; source tests do not certify live voice similarity.
