@@ -22,13 +22,13 @@ from starlette.routing import Route
 from flamoris_studio.gateway import GatewayError, GenerationGateway
 
 
-def encoded_clip():
+def encoded_clip(frames=5):
     output = io.BytesIO()
     with av.open(output, mode="w", format="mp4") as container:
         stream = container.add_stream("libx264", rate=16)
         stream.width = stream.height = 64
         stream.pix_fmt = "yuv420p"
-        for _ in range(5):
+        for _ in range(frames):
             for packet in stream.encode(av.VideoFrame.from_image(Image.new("RGB", (64, 64), "red"))):
                 container.mux(packet)
         for packet in stream.encode(): container.mux(packet)
@@ -36,16 +36,24 @@ def encoded_clip():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["i2v", "flf2v"])
+@pytest.mark.parametrize("mode", ["i2v", "flf2v", "ltx"])
 async def test_shared_controller_http_video_inputs_exact_recipe_and_verified_mp4(tmp_path, monkeypatch, mode):
     fixtures = Path(__file__).parent / "fixtures"
-    fixture = json.loads((fixtures / "wan-video-contract.json").read_text())[mode]
+    if mode == "ltx":
+        fixture = json.loads((fixtures / "ltx-video-contract.json").read_text())
+        for folder, name in (("checkpoints", "fixture-ltx.safetensors"), ("text_encoders", "fixture-t5.safetensors")):
+            path = tmp_path / "models" / folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"synthetic fixture, not weights")
+    else:
+        fixture = json.loads((fixtures / "wan-video-contract.json").read_text())[mode]
     body, specs = fixture["registration"], fixture["object_info"]
     specs.update(json.loads((fixtures / "native-video-v3.json").read_text())["node_specs"])
-    output = body["graph"]["6"]["inputs"]; output["format.codec"] = output.pop("codec")
+    output_id = body["declaration"]["output"]["node"]
+    output = body["graph"][output_id]["inputs"]; output["format.codec"] = output.pop("codec")
     for target in body["declaration"]["constants"]:
-        if target == {"node": "6", "input": "codec"}: target["input"] = "format.codec"
-    clip = encoded_clip()
+        if target == {"node": output_id, "input": "codec"}: target["input"] = "format.codec"
+    clip = encoded_clip(9 if mode == "ltx" else 5)
     state = {"prompt": None, "complete": False, "posts": 0}
 
     def provider(request):
@@ -53,15 +61,15 @@ async def test_shared_controller_http_video_inputs_exact_recipe_and_verified_mp4
         if path.startswith("/object_info/"):
             name = path.rsplit("/", 1)[-1]; return httpx.Response(200, json={name: specs[name]})
         if path == "/queue":
-            pending = [[1, "prompt-video", state["prompt"], {}, ["6"]]] if state["prompt"] and not state["complete"] else []
+            pending = [[1, "prompt-video", state["prompt"], {}, [output_id]]] if state["prompt"] and not state["complete"] else []
             return httpx.Response(200, json={"queue_running": [], "queue_pending": pending})
         if path == "/prompt":
             state["posts"] += 1; state["prompt"] = json.loads(request.content)["prompt"]
             return httpx.Response(200, json={"prompt_id": "prompt-video", "node_errors": {}})
         if path == "/history/prompt-video":
-            prefix = state["prompt"]["6"]["inputs"]["filename_prefix"].split("/")[-1]
+            prefix = state["prompt"][output_id]["inputs"]["filename_prefix"].split("/")[-1]
             return httpx.Response(200, json={"prompt-video": {"status": {"status_str": "success", "completed": True, "messages": []},
-                "outputs": {"6": {"images": [{"filename": prefix + "_00001_.mp4", "subfolder": "flamoris", "type": "output"}]}}}} if state["complete"] else {})
+                "outputs": {output_id: {"images": [{"filename": prefix + "_00001_.mp4", "subfolder": "flamoris", "type": "output"}]}}}} if state["complete"] else {})
         if path == "/view": return httpx.Response(200, content=clip, headers={"Content-Type": "video/mp4"})
         raise AssertionError(path)
 
@@ -82,7 +90,8 @@ async def test_shared_controller_http_video_inputs_exact_recipe_and_verified_mp4
         definition = await controller.invoke("comfy.register", body, context=CallerContext.internal())
         discovery = await gateway.discover_video()
         assert discovery["available"] and len(discovery["workflows"]) == 1
-        item = discovery["workflows"][0]; assert item["id"] == definition["id"] and item["video"]["mode"] == mode
+        item = discovery["workflows"][0]; assert item["id"] == definition["id"] and item["video"]["mode"] == ("i2v" if mode == "ltx" else mode)
+        if mode == "ltx": assert item["video"]["profile"] == "ltx-video-v1"
         buffer = io.BytesIO(); Image.new("RGB", (64, 64), "blue").save(buffer, "PNG")
         inputs = {role: (await gateway.upload_input(uuid.uuid4().hex, buffer.getvalue(), "image/png"))["input_id"] for role in item["referenceRoles"]}
         values = {name: spec["default"] for name, spec in item["parameters"].items() if spec["role"] != "managed_input"}
@@ -91,7 +100,7 @@ async def test_shared_controller_http_video_inputs_exact_recipe_and_verified_mp4
         with pytest.raises(GatewayError): await gateway.submit(recipe)
         assert state["posts"] == 1
         assert all(node["inputs"]["image"].startswith("flamoris-inputs/") for node in state["prompt"].values() if node["class_type"] == "LoadImage")
-        assert state["prompt"]["6"]["inputs"]["format.codec"] == "h264"
+        assert state["prompt"][output_id]["inputs"]["format.codec"] == "h264"
         state["complete"] = True
         assert (await gateway.result(job["job_id"]))["status"] == "completed"
         asset = (await gateway.assets(job["job_id"]))[0]
