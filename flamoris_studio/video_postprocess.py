@@ -124,7 +124,17 @@ def mount_video_postprocess(app, view, set_status):
             execution.upstream_job_id = job["job_id"]
             set_status(db, execution, job["status"])
         except GatewayError as error:
-            set_status(db, execution, "busy" if error.code == "busy" else "submission_unknown")
+            # Only the Controller's explicit validation rejection proves that no
+            # generation POST was accepted. Transport/acknowledgement failures
+            # remain uncertain and must never trigger an automatic replay.
+            state = {"busy": "busy", "validation": "failed"}.get(error.code, "submission_unknown")
+            set_status(db, execution, state)
+            if error.code == "validation":
+                access(request, db, user, route)
+                detail = "Video input or settings were rejected before generation."
+                if input.mode == "upscale":
+                    detail += " SeedVR2 requires proportional enlargement up to 4x; check the target width and height."
+                raise HTTPException(422, detail) from None
         access(request, db, user, route)
         return view(execution, db)
 
