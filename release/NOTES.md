@@ -1,3 +1,7 @@
+# flamoris-studio 1.5.1
+
+Video postprocessing now reports an explicit Controller validation rejection as a failed execution with an actionable error. Timeouts, transport failures and invalid acknowledgements remain submission-unknown and are never replayed automatically. SeedVR2 target width and height start blank; choose a proportional enlargement up to 4x. Retains owned inputs, request identities, snapshots and per-account access. No schema migration or provider change; existing unknown requests require evidence-based reconciliation.
+
 # flamoris-studio 1.5.0
 
 Connects native ComfyUI YuE2 to the Music workspace: compose ABC, load and edit an owned ABC result, then generate music with 25 validated controls and independent stage seeds. Preserves existing Music and LTX-Video/SeedVR2/RIFE/SeedVC editors. Matched pure Controller 1.6.0 specifications are pinned for production and tests.
