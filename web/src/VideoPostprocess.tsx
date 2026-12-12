@@ -21,7 +21,7 @@ export default function VideoPostprocess({mode,visible,csrf,execution,locked,aut
   const [chosen,setChosen] = useState("")
   const [nextOffset,setNextOffset] = useState<number | null>(null)
   const [loadingAssets,setLoadingAssets] = useState(false)
-  const [width,setWidth] = useState("1920"), [height,setHeight] = useState("1080"), [seed,setSeed] = useState("42")
+  const [width,setWidth] = useState(""), [height,setHeight] = useState(""), [seed,setSeed] = useState("42")
   const mounted = useRef(false), busy = useRef(false)
   const current = () => mounted.current && authorized()
   async function refresh() {
@@ -69,7 +69,7 @@ export default function VideoPostprocess({mode,visible,csrf,execution,locked,aut
         {previous && <button type="button" onClick={() => prepare(() => api.createInput(previous.id,csrf))}>Use current video result</button>}
         <p role="status">{source?.available ? "Source video ready" : "Choose a source video."}</p>
         {mode === "upscale" && <div className="fields"><label>Width<input type="number" min="64" max="1920" step="2" value={width} onChange={event => setWidth(event.target.value)} /></label><label>Height<input type="number" min="64" max="1920" step="2" value={height} onChange={event => setHeight(event.target.value)} /></label><label>Seed<input type="number" min="0" max="4294967295" step="1" value={seed} onChange={event => setSeed(event.target.value)} /></label></div>}
-        <small>Initial limits: 96 input frames, up to 10 seconds, 1920×1080-equivalent pixels; imported Assets up to 64 MiB. RIFE accepts source FPS up to 24. SeedVR2 requires proportional enlargement.</small>
+        <small>Initial limits: 96 input frames, up to 10 seconds, 1920×1080-equivalent pixels; imported Assets up to 64 MiB. RIFE accepts source FPS up to 24. SeedVR2: choose target width and height with the same aspect ratio as the source, larger than the source and at most 4× each source dimension.</small>
       </fieldset>
       <button className="primary" disabled={!payload || !availability[mode] || locked}>{mode === "upscale" ? "Upscale video" : "Interpolate video"}</button>
     </form>
