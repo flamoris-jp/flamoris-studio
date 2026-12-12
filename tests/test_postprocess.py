@@ -86,3 +86,69 @@ def test_use_existing_video_result_without_downloading_source(clients, monkeypat
     assert made.json()["mimeType"] == "video/mp4" and made.json()["thumbnailUrl"] is None
     assert made.json()["sourceAssetId"] == asset["id"]
     assert made.json()["available"]
+
+
+@pytest.mark.parametrize("code,expected", [
+    ("validation", "failed"), ("busy", "busy"),
+    ("unavailable", "submission_unknown"), ("upstream_failure", "submission_unknown"),
+    ("invalid_ack", "submission_unknown"),
+])
+def test_submit_rejection_preserves_request_and_unknown_fences(clients, monkeypatch, code, expected):
+    from sqlalchemy import select
+    from flamoris_studio.db import Execution, GenerationRequestRecord
+
+    a, b, gateway, factory = clients
+    csrf = register(a, "post-rejection@example.test")
+    other_csrf = register(b, "post-other@example.test")
+    monkeypatch.setenv("STUDIO_VIDEO_POSTPROCESS_ENABLED", "true")
+    original = uploading(gateway, factory)
+
+    async def upload(key, data, mime):
+        receipt = await original(key, data, mime)
+        receipt["media_kind"] = "video"
+        return receipt
+
+    async def discover():
+        return {"interpolate": True, "upscale": True}
+
+    async def build(template, parameters):
+        return "a" * 32
+
+    calls = []
+
+    async def submit(workflow):
+        calls.append(workflow)
+        if code == "invalid_ack":
+            return {"job_id": "invalid", "status": "queued"}
+        raise GatewayError(code)
+
+    gateway.upload_input = upload
+    gateway.discover_postprocess = discover
+    gateway.build_postprocess = build
+    gateway.submit = submit
+    made = a.post("/api/generation/inputs/upload", content=b"synthetic mp4 fixture",
+                  headers={"Content-Type": "video/mp4", "X-CSRF-TOKEN": csrf})
+    assert made.status_code == 201
+    body = {"requestId": str(uuid.uuid4()), "sourceInputId": made.json()["id"],
+            "mode": "upscale", "width": 1920, "height": 1080, "seed": 42}
+    path = "/api/generation/video/postprocess/jobs"
+    response = a.post(path, json=body, headers={"X-CSRF-TOKEN": csrf})
+    assert response.status_code == (422 if code == "validation" else 201), response.text
+    if code == "validation":
+        assert "before generation" in response.json()["detail"]
+        assert "proportional enlargement up to 4x" in response.json()["detail"]
+    with factory() as db:
+        record = db.scalar(select(GenerationRequestRecord).where(
+            GenerationRequestRecord.request_id == uuid.UUID(body["requestId"])))
+        execution = db.get(Execution, record.execution_id)
+        assert execution.last_known_status == expected
+        assert execution.upstream_job_id is None
+        assert execution.request_snapshot["width"] == 1920
+        assert (execution.completed_at is not None) == (expected == "failed")
+    replay = a.post(path, json=body, headers={"X-CSRF-TOKEN": csrf})
+    assert replay.status_code == 201 and replay.json()["state"] == expected
+    assert calls == ["a" * 32]
+    recovery = "/api/generation/video/postprocess/requests/" + body["requestId"]
+    assert a.get(recovery).json()["state"] == expected
+    assert b.get(recovery).status_code == 404
+    assert b.post(path, json=body, headers={"X-CSRF-TOKEN": other_csrf}).status_code == 404
