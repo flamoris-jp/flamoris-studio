@@ -1,7 +1,8 @@
 # Native YuE2 composition and music in Studio
 
-This candidate connects the dedicated native YuE2 editor to the existing Music
-workspace, alongside the retained Music generation/transcription editor. Existing
+As of 1.5.2, Music opens directly in the native YuE2 editor. The legacy
+generation and transcription forms have been removed. Existing requests
+retain status, cancellation, recovery and downloads. Existing
 LTX, SeedVR2, RIFE and SeedVC screens/routes remain present. Native YuE2 is disabled
 unless `STUDIO_MUSIC_NATIVE_ENABLED=true` and the authenticated Controller exposes
 matched schema-15 `music-compose` / `music-native-generate` descriptors/capabilities.

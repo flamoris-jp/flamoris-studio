@@ -1,3 +1,7 @@
+# flamoris-studio 1.5.2
+
+Music opens directly in the ComfyUI YuE2 editor. The retired YuE2 and SheetSage2 forms no longer issue discovery or submission requests. Existing request lookup, status, cancellation and owned downloads remain available. No database migration, asset deletion or provider changes.
+
 # flamoris-studio 1.5.1
 
 Video postprocessing now reports an explicit Controller validation rejection as a failed execution with an actionable error. Timeouts, transport failures and invalid acknowledgements remain submission-unknown and are never replayed automatically. SeedVR2 target width and height start blank; choose a proportional enlargement up to 4x. Retains owned inputs, request identities, snapshots and per-account access. No schema migration or provider change; existing unknown requests require evidence-based reconciliation.
