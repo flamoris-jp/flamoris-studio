@@ -381,7 +381,8 @@ class GenerationGateway:
             and provider.get("available") is True and provider.get("external_paid") is True
             for provider in health.get("providers", [])
         ):
-            extra = {"omni": True}
+            support = health.get("managed_input_support")
+            extra = {"omni": True, "managedInputReady": isinstance(support, dict) and support.get("ready") is True}
             unavailable.update(extra)
         caps = await self._json("capabilities.list")
         entries = caps.get("capabilities")

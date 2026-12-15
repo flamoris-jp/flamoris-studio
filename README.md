@@ -1,5 +1,7 @@
 # FLAMORIS Studio
 
+Version 1.6.0 adds [optional Google image and video generation](docs/NANO_BANANA.md) in Image and Video. Pick a result as the start or end frame of a new clip. Assets and sign-in are shared.
+
 Version 1.5.2 removes the legacy YuE2 and SheetSage2 input forms from Music. Existing results remain accessible.
 
 Version 1.5.1 handles explicit postprocessing input rejection as a failed request and requires target dimensions for SeedVR2. Unknown transport outcomes retain their replay fence.

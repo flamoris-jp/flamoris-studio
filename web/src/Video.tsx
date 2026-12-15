@@ -1,6 +1,6 @@
 import OmniVideo from './OmniVideo'
 import { useEffect, useRef, useState } from 'react'
-import { api, HTTPFailure, type Execution, type ParameterSpec, type VideoDiscovery, type VideoInput, type OmniInput, type VideoWorkflow } from './api'
+import { api, HTTPFailure, type Asset, type Execution, type ParameterSpec, type VideoDiscovery, type VideoInput, type OmniInput, type VideoWorkflow } from './api'
 import { ResultPreview } from './Gallery'
 import { legalSeed, parameterProblem, ReferencePicker, seedDomain, validValue } from './WorkflowImage'
 import { useActionFeedback, type ReportProblem } from './ActionFeedback'
@@ -54,7 +54,9 @@ function Field({ name, spec, value, disabled, update, frameStep = 4 }: { name: s
       onChange={event => update(spec.type === 'boolean' ? event.target.checked : ['integer', 'number'].includes(spec.type) ? event.target.value === '' ? '' : Number(event.target.value) : event.target.value)} />}</label>
 }
 
-export default function Video({ csrf, accountKey, execution, onExecution, authorized = () => true }: {
+export default function Video({ csrf, accountKey, execution, onExecution, authorized = () => true,
+  active: visible = true, frameOffer, onDismissFrame, onFrameAvailability }: {
+  active?: boolean; frameOffer?: Asset | null; onDismissFrame?: () => void; onFrameAvailability?: (available: boolean) => void
   csrf: string; accountKey: string; execution: Execution | null; onExecution: (value: Execution | null) => void; authorized?: () => boolean
 }) {
   const [tab, setTab] = useState<"generate" | "omni" | "upscale" | "interpolate">("generate")
@@ -74,6 +76,11 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
   const [omniWorking, setOmniWorking] = useState(false)
   const working = omniWorking || Object.values(referenceBusy).some(Boolean)
   const locked = busy || active || uncertain
+  const canAccept = Boolean(discovery.omni && discovery.managedInputReady && !locked && !checking && !working)
+  useEffect(() => { onFrameAvailability?.(canAccept) }, [canAccept, onFrameAvailability])
+  useEffect(() => {
+    if (frameOffer && discovery.omni) setTab('omni')
+  }, [frameOffer, discovery.omni])
   const missing = item?.referenceRoles?.some(role => references[role] !== true) ?? true
   if (checking) problems.push('Video service: availability is still being checked. Wait, then press Generate again.')
   else if (!discovery.available) problems.push('Video service: unavailable. Use Check again to refresh availability.')
@@ -154,7 +161,8 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
         onClick={() => setTab('omni')}>Gemini Omni Flash</button>}
     </div>
     {discovery.omni && <div hidden={tab !== 'omni'}>
-      <OmniVideo csrf={csrf} locked={locked || checking} send={sendVideo} onWorking={setOmniWorking} />
+      <OmniVideo csrf={csrf} active={visible && tab === 'omni'} frameOffer={frameOffer} onDismissFrame={onDismissFrame}
+        authorized={authorized} locked={locked || checking} send={sendVideo} onWorking={setOmniWorking} />
     </div>}
     <div hidden={tab !== "generate"}><h2>Animate an image</h2><p>Choose a start image and describe the motion.</p>
     <div className="row"><label>Video recipe<select disabled={locked || working} value={form.workflowId ?? ''} onChange={event => {

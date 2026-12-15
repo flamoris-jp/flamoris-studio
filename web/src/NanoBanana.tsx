@@ -1,12 +1,14 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ReferencePicker } from './WorkflowImage'
 
+// Standard output at $30 / million tokens for 1120, 1680 and 3780 tokens.
+// https://aistudio.google.com/docs/pricing#gemini-nano-banana-3
 const prices = { '1K': '0.0336', '2K': '0.0504', '4K': '0.1134' }
 type Size = keyof typeof prices
 type Slot = { id?: string; ready?: boolean; working?: boolean }
 
-export default function NanoBanana({ csrf, busy, submit }: {
-  csrf: string; busy: boolean; submit: (payload: unknown) => Promise<void>
+export default function NanoBanana({ csrf, busy, submit, active = true }: {
+  csrf: string; busy: boolean; submit: (payload: unknown) => Promise<void>; active?: boolean
 }) {
   const [prompt, setPrompt] = useState('')
   const [size, setSize] = useState<Size>('1K')
@@ -16,13 +18,17 @@ export default function NanoBanana({ csrf, busy, submit }: {
   const [accepted, confirm] = useState(false)
   const [error, report] = useState('')
   const sending = useRef(false)
+  // App keeps the editor mounted per account. Consent never travels with the draft.
+  useEffect(() => {
+    if (!active) { confirm(false); report('') }
+  }, [active])
   const change = (index: number, update: Slot) =>
     setSlots(old => old.map((slot, i) => i === index ? { ...slot, ...update } : slot))
-  return <details className="panel">
+  return <details className="panel" hidden={!active}>
     <summary>Nano Banana 3 · Google Gemini · Paid</summary>
     <form className="editor" noValidate onSubmit={async event => {
       event.preventDefault()
-      if (busy || sending.current) return
+      if (!active || busy || sending.current) return
       if (!prompt.trim()) return report('Describe the image or edit first.')
       if (slots.some(s => s.working || (s.id && !s.ready))) return report('Check your references before sending.')
       if (!accepted) return report('Review the Google transfer and charge below.')
@@ -56,10 +62,10 @@ export default function NanoBanana({ csrf, busy, submit }: {
         onClick={() => setSlots(old => [...old, {}])}>Add reference</button>}
       <p>Estimated output USD {prices[size]} per image. Input and other charges may apply.
         Sent requests cannot be recalled.</p>
-      <label><input type="checkbox" checked={accepted} disabled={busy}
+      <label><input type="checkbox" checked={accepted} disabled={!active || busy}
         onChange={e => confirm(e.target.checked)} /> Send this prompt and selected images to Google and pay for this request.</label>
       {error && <p role="alert">{error}</p>}
-      <button className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Generate with Google'}</button>
+      <button className="primary" disabled={!active || busy}>{busy ? 'Submitting…' : 'Generate with Google'}</button>
     </form>
   </details>
 }

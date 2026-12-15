@@ -349,3 +349,20 @@ def test_omni_external_consent_owner_order_and_retry(clients):
     assert submit(a, ca).json()["id"] == result.json()["id"]
     assert len(submissions) == 1
     assert submit(a, ca, duration=4).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_omni_image_handoff_available_without_local_video(monkeypatch):
+    gateway = GenerationGateway()
+    health = {"healthy": True, "managed_input_support": {"ready": True},
+              "providers": [{"id": "gemini-omni", "model": "gemini-omni-1.2-flash",
+                             "available": True, "external_paid": True}]}
+
+    async def response(name, args=None):
+        return {"system.health": health, "capabilities.list": {"capabilities": []}}[name]
+
+    monkeypatch.setattr(gateway, "_json", response)
+    assert await gateway.discover_video() == {
+        "omni": True, "available": False, "managedInputReady": True, "workflows": []}
+    health["managed_input_support"]["ready"] = False
+    assert not (await gateway.discover_video())["managedInputReady"]
