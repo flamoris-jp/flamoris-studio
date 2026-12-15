@@ -1,3 +1,4 @@
+import NanoBanana from './NanoBanana'
 import { useEffect, useRef, useState } from 'react'
 import { api, type Session, type Discovery, type Execution, type ImageSettings, type ImageStyle, type ImagePreferences, type Workflow } from './api'
 import Logs from './Logs'
@@ -219,7 +220,23 @@ export default function App() {
     <div hidden={section !== 'Voice Conversion'}><Voice key={session.accountKey ?? session.userName} csrf={session.csrfToken} accountKey={session.accountKey ?? session.userName ?? ''} execution={voiceExecution} onExecution={setVoiceExecution} authorized={() => !signingOut.current} /></div>
     {section === 'Voice Conversion' || section === 'Intelligence' || section === 'Speech' || section === 'Music' || section === 'Video' ? null : section === 'Logs' ? <Logs key={session.accountKey ?? session.userName} initialRequestId={logReference} /> : section === 'Account' ? <AccountSettings session={session} onChanged={setSession} /> : section === 'Assets' ? <Gallery csrf={session.csrfToken} onUseSettings={useSettings} /> : section === 'Assistant' ? <Assistant key={session.accountKey ?? session.userName} accountKey={session.accountKey ?? session.userName ?? ''} csrf={session.csrfToken} initiallyOpen /> : section === 'Image' ? <div className="image-workspace"><div><p>Turn a prompt into something you can keep.</p>
       {preferencesError && <p role="alert" className="error">{preferencesError}</p>}
-      {!discovery?.available && <section className="panel"><h2>Image generation unavailable</h2><p>You can prepare a reference below. Generation requires an available image service.</p><button onClick={() => { const version = accountEpoch.current; api.discovery().then(value => { if (currentAccount(version)) setDiscovery(value) }).catch(() => { if (currentAccount(version)) setError('Service unavailable.') }) }}>Check again</button></section>}
+      {!discovery?.available && <section className="panel"><h2>{discovery?.nanoBanana ? 'Local generation unavailable' : 'Image generation unavailable'}</h2><p>You can prepare a reference below. Generation requires an available image service.</p><button onClick={() => { const version = accountEpoch.current; api.discovery().then(value => { if (currentAccount(version)) setDiscovery(value) }).catch(() => { if (currentAccount(version)) setError('Service unavailable.') }) }}>Check again</button></section>}
+      {discovery?.nanoBanana && <NanoBanana key={session.accountKey ?? session.userName}
+        csrf={session.csrfToken} busy={busy} submit={async payload => {
+          const version = accountEpoch.current
+          setBusy(true); setError(''); setExecution(null); setResultSettings(null)
+          try {
+            const created = await api.submit(payload, session.csrfToken)
+            if (currentAccount(version)) {
+              setExecution(created)
+              window.location.hash = `execution/${created.id}`
+            }
+          } catch (e) {
+            if (currentAccount(version)) setError(e instanceof Error ? e.message : 'Check job history before retrying.')
+          } finally {
+            if (currentAccount(version)) setBusy(false)
+          }
+        }} />}
       <ImageEditor discovery={discovery ?? { available: false, checkpoints: [], loras: [], templates: [] }} busy={busy} form={form} setForm={setForm} csrf={session.csrfToken} onReset={() => { imageDraftEpoch.current += 1; setError('') }} onSubmit={async form => {
         const version = accountEpoch.current
         setBusy(true); setError(''); setExecution(null); setResultSettings(null)
