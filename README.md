@@ -1,5 +1,7 @@
 # FLAMORIS Studio
 
+Version 1.5.2 removes the legacy YuE2 and SheetSage2 input forms from Music. Existing results remain accessible.
+
 Version 1.5.1 handles explicit postprocessing input rejection as a failed request and requires target dimensions for SeedVR2. Unknown transport outcomes retain their replay fence.
 
 Version 1.5.0 connects [native YuE2 composition and music](docs/YUE2_NATIVE_CONTROLS.md) to the Music workspace alongside LTX, SeedVR2, RIFE and SeedVC. Native operation remains opt-in; software CI does not establish real GPU/browser acceptance.
@@ -99,13 +101,10 @@ the browser retains only that identifier until the outcome is terminal. WAV
 playback and download use the existing owned Asset routes. Configured resources
 do not certify an actual model/GPU run or output quality.
 
-The opt-in [Music editor](docs/MUSIC_OPERATION.md) creates one WAV/ABC music
-recording or transcribes an existing owned generated WAV to MIDI and annotations.
-Each operation requires its exact configured native Generation descriptor;
-configuration does not attest model execution. Shared durable request UUIDs
-preserve uncertain outcomes across restart without replay, and safe owned Asset
-routes provide audio playback and ABC/MIDI/JSON downloads. Local file upload,
-user-supplied ABC plans and GPU controls remain outside these profiles.
+The [Music editor](docs/YUE2_NATIVE_CONTROLS.md) supports ComfyUI YuE2 composition,
+ABC editing and music generation. Legacy [Music contracts](docs/MUSIC_OPERATION.md)
+remain available for compatibility. Existing requests can be checked without
+replay and owned results retain audio playback and ABC/MIDI/JSON downloads.
 
 Examples include:
 
@@ -247,7 +246,7 @@ Implemented foundations in this source include:
 - raw Intelligence through the shared non-MCP adapter and Agent support through Agent HTTP;
 - direct authenticated Controller HTTP gateway and shared external-MCP admission;
 - Image and bounded Video generation submit / status / result flow;
-- opt-in native no-reference Speech and Music generation, plus Music transcription;
+- opt-in native no-reference Speech and ComfyUI YuE2 composition and generation;
 - media-aware image preview and generated-result catalog;
 - per-user download and confirmed deletion;
 - cross-user execution/asset isolation.
@@ -315,7 +314,7 @@ Studioは最初からマルチユーザー前提です。共有されたMCP/runt
 
 Studio自身はGPU runtimeのauthorityにも、大容量プロジェクトファイルの保管場所にもなりません。
 
-Phase 1では、認証済みmulti-user shell、Image生成、Raw Intelligence、Agent Assistant、opt-inのSpeech・Music生成／音楽採譜、Generated一覧・取得・削除、bounded transferとmanaged inputの認可まで実装されています。内部Intelligenceは共有adapter、AgentはHTTP APIを使います。Generationも認証付きController HTTP APIへ直接接続し、外部MCPと同じ実行予約を使います。実機導入と各providerの受け入れは別途必要です。
+Phase 1では、認証済みmulti-user shell、Image生成、Raw Intelligence、Agent Assistant、opt-inのSpeech・ComfyUI版YuE2の作曲／音楽生成、Generated一覧・取得・削除、bounded transferとmanaged inputの認可まで実装されています。内部Intelligenceは共有adapter、AgentはHTTP APIを使います。Generationも認証付きController HTTP APIへ直接接続し、外部MCPと同じ実行予約を使います。実機導入と各providerの受け入れは別途必要です。
 
 生成結果は単なる画面表示で終わらせず、asset authorityを経由して安全にユーザーが取得できることを最初から要件に含めます。
 

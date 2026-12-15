@@ -1,4 +1,9 @@
-# Native Music operation
+# Legacy Music contracts
+
+Since 1.5.2 the Studio UI only uses these contracts for historical requests
+and results. The old generation and transcription forms are retired. The
+following documents the legacy interface. For current creation controls see
+[ComfyUI YuE2](YUE2_NATIVE_CONTROLS.md).
 
 The opt-in Music editor uses Generation's native `music-generate` and
 `music-transcribe` templates. Studio never calls providers directly or switches
