@@ -224,10 +224,34 @@ class GenerationGateway:
             emit("generation", name, "execution", reason="execution_error" if data["status"] == "failed" else "submission_unknown")
         return data
 
+    @staticmethod
+    def nano_enabled(health):
+        return any(
+            isinstance(item, dict) and item.get("id") == "gemini"
+            and item.get("model") == "gemini-nano-banana-3"
+            and item.get("external_paid") is True and item.get("available") is True
+            for item in health.get("providers", [])
+        )
+
+    async def nano_ready(self):
+        health = await self._json("system.health")
+        return health.get("healthy") is True and self.nano_enabled(health)
+
+    async def build_nano(self, parameters):
+        args = {"template": "nano-banana-3", "parameters": parameters}
+        result = await self._json("workflows.build", args)
+        identifier = result.get("workflow_id")
+        if (result.get("template") != args["template"] or result.get("schema_version") != 16
+            or result.get("parameters") != parameters or not isinstance(identifier, str)
+            or not re.fullmatch(r"[a-f0-9]{32}", identifier)):
+            raise GatewayError("validation")
+        return identifier
+
     async def discover(self):
         health = await self._json("system.health")
         if not health.get("healthy"):
             return {"available": False, "templates": [], "checkpoints": [], "loras": []}
+        extra = {"nanoBanana": True} if self.nano_enabled(health) else {}
         caps = await self._json("capabilities.list")
         found = next(
             (
@@ -238,7 +262,7 @@ class GenerationGateway:
             {},
         )
         if not found.get("available"):
-            return {"available": False, "templates": [], "checkpoints": [], "loras": []}
+            return {**extra, "available": False, "templates": [], "checkpoints": [], "loras": []}
         checkpoints = await self._json("models.list", {"kind": "checkpoint"})
         loras = await self._json("models.list", {"kind": "lora"})
         catalog = await self._json("workflows.list")
@@ -260,6 +284,7 @@ class GenerationGateway:
                 if not required <= installed:
                     descriptor.update(selectable=False, reason="reference_models_unavailable")
         return {
+            **extra,
             "available": True,
             "workflows": descriptors,
             "managedInputReady": health.get("managed_input_support", {}).get("ready")
@@ -336,9 +361,29 @@ class GenerationGateway:
             raise GatewayError("validation")
         return workflow_id
 
+    async def build_omni(self, parameters):
+        args = {"template": "gemini-omni-1.2-flash", "parameters": parameters}
+        result = await self._json("workflows.build", args)
+        identifier = result.get("workflow_id")
+        if (result.get("template") != args["template"] or result.get("schema_version") != 17
+            or result.get("parameters") != parameters or not isinstance(identifier, str)
+            or not re.fullmatch(r"[a-f0-9]{32}", identifier)):
+            raise GatewayError("validation")
+        return identifier
+
     async def discover_video(self):
         unavailable = {"available": False, "workflows": [], "managedInputReady": False}
         health = await self._json("system.health")
+        extra = {}
+        if health.get("healthy") is True and any(
+            isinstance(provider, dict) and provider.get("id") == "gemini-omni"
+            and provider.get("model") == "gemini-omni-1.2-flash"
+            and provider.get("available") is True and provider.get("external_paid") is True
+            for provider in health.get("providers", [])
+        ):
+            support = health.get("managed_input_support")
+            extra = {"omni": True, "managedInputReady": isinstance(support, dict) and support.get("ready") is True}
+            unavailable.update(extra)
         caps = await self._json("capabilities.list")
         entries = caps.get("capabilities")
         if type(entries) is not list or len(entries) > 128:
@@ -368,7 +413,7 @@ class GenerationGateway:
                 descriptor.update(selectable=False, reason="reference_storage_unavailable")
             elif not required <= installed:
                 descriptor.update(selectable=False, reason="reference_models_unavailable")
-        return {"available": any(item["selectable"] for item in descriptors), "workflows": descriptors, "managedInputReady": managed}
+        return {**extra, "available": any(item["selectable"] for item in descriptors), "workflows": descriptors, "managedInputReady": managed}
 
     async def discover_postprocess(self):
         from .postprocess_contract import qualified

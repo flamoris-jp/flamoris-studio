@@ -87,6 +87,23 @@ class Lora(BaseModel):
     strengthClip: float = Field(default=1, ge=-20, le=20, allow_inf_nan=False)
 
 
+class NanoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workflowId: Literal["nano-banana-3"]
+    prompt: str = Field(min_length=1, max_length=4000, pattern=r"\S")
+    image_size: Literal["1K", "2K", "4K"]
+    aspect_ratio: Literal["1:1", "16:9", "9:16", "4:3", "3:4"]
+    transparent: bool = Field(strict=True)
+    references: list[uuid.UUID] = Field(max_length=4)
+    accept_google_charge: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def require_confirmation(self):
+        if not self.accept_google_charge:
+            raise ValueError("Confirm external generation")
+        return self
+
+
 class ImageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     positivePrompt: str = Field(min_length=1, max_length=20000)
@@ -635,6 +652,25 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
             handle = input.imageInputs[role] if isinstance(input, DeclaredImageRequest) else getattr(input, REFERENCE_FIELDS[role])
             row = owned_input(db, handle, user_id)
             reference_rows[role] = row
+        return await dispatch_image(request, db, user_id, route, selected, values, parameters, reference_rows)
+
+    async def nano_submit(input, request, db, user_id, route):
+        rows = {}
+        for i, handle in enumerate(input.references):
+            row = owned_input(db, handle, user_id)
+            if (not usable(row) or row.mime_type not in {"image/png", "image/jpeg", "image/webp"}
+                or not row.size_bytes or row.size_bytes > 8 * 1024**2):
+                raise HTTPException(409, "Reference unavailable")
+            rows[f"reference_{i}"] = row
+        if not await app.state.gateway.nano_ready():
+            raise HTTPException(409, "Nano Banana is disabled")
+        image_access(request, db, user_id, route)
+        values = input.model_dump(mode="json")
+        parameters = {k: v for k, v in values.items() if k not in {"references", "workflowId"}}
+        return await dispatch_image(request, db, user_id, route, {"id": input.workflowId},
+                                    values, parameters, rows, nano=True)
+
+    async def dispatch_image(request, db, user_id, route, selected, values, parameters, reference_rows, *, nano=False):
         # Lock in a stable order, then persist every deletion fence before upstream IO.
         for row in sorted(reference_rows.values(), key=lambda row: row.id.int):
             db.refresh(row, with_for_update=True)
@@ -651,11 +687,17 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
         db.commit()
         try:
             parameters = dict(parameters)
+            if nano:
+                parameters["references"] = []
             for role, row in reference_rows.items():
                 upstream_id = await check_input(app.state.gateway, row)
+                if nano:
+                    parameters["references"].append(upstream_id)
+                    continue
                 key = role if selected.get("recipeSchema") == 10 else next(key for key, spec in selected["parameters"].items() if spec.get("role") == role)
                 parameters[key] = upstream_id
-            workflow = await app.state.gateway.build_selected(selected, parameters)
+            workflow = (await app.state.gateway.build_nano(parameters) if nano
+                        else await app.state.gateway.build_selected(selected, parameters))
             image_access(request, db, user_id, route)
             for row in reference_rows.values():
                 db.refresh(row)
@@ -676,9 +718,11 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
         return view(execution, db)
 
     @app.post("/api/generation/image/jobs", status_code=201)
-    async def submit(input: DeclaredImageRequest | WorkflowImageRequest | ImageRequest, request: Request,
+    async def submit(input: NanoRequest | DeclaredImageRequest | WorkflowImageRequest | ImageRequest, request: Request,
                      db: Session = Depends(database), user_id: uuid.UUID = Depends(authenticated_user)):
         route = image_route()
+        if isinstance(input, NanoRequest):
+            return await nano_submit(input, request, db, user_id, route)
         if isinstance(input, (WorkflowImageRequest, DeclaredImageRequest)):
             return await selected_submit(input, request, db, user_id, route)
         capability = await app.state.gateway.discover()

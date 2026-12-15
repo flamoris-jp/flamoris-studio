@@ -5,9 +5,10 @@ import json
 import os
 import re
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,31 @@ class VideoSubmission(BaseModel):
     definitionDigest: str = Field(pattern=r"^[a-f0-9]{64}$")
     additionalParameters: dict = Field(default_factory=dict, max_length=64)
     imageInputs: dict[str, uuid.UUID] = Field(min_length=1, max_length=2)
+
+
+class OmniSubmission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    requestId: uuid.UUID
+    workflowId: Literal["gemini-omni-1.2-flash"]
+    mode: Literal["text", "start", "frames", "references"]
+    prompt: str = Field(min_length=1, max_length=4000, pattern=r"\S")
+    duration: int = Field(strict=True, ge=3, le=15)
+    resolution: Literal["360p", "720p", "1080p"]
+    aspect_ratio: Literal["16:9", "9:16"]
+    imageInputs: dict[str, uuid.UUID] = Field(max_length=4)
+    accept_google_charge: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def check_inputs(self):
+        count = len(self.imageInputs)
+        roles = {"text": [], "start": ["start_image"], "frames": ["start_image", "end_image"],
+                 "references": [f"reference_{i}" for i in range(count)]}[self.mode]
+        if (not self.accept_google_charge or set(roles) != set(self.imageInputs)
+            or (self.mode == "references" and not count)
+            or (self.mode == "frames" and self.duration > 10)):
+            raise ValueError("Invalid Omni mode, consent, images or duration")
+        self.imageInputs = {role: self.imageInputs[role] for role in roles}
+        return self
 
 
 def configured_route():
@@ -60,7 +86,7 @@ def mount_video(app, view, set_status):
         return value
 
     @router.post("/jobs", status_code=201)
-    async def submit(input: VideoSubmission, request: Request, db: Session = Depends(database), user: uuid.UUID = Depends(authenticated_user)):
+    async def submit(input: VideoSubmission | OmniSubmission, request: Request, db: Session = Depends(database), user: uuid.UUID = Depends(authenticated_user)):
         original = input.model_dump(mode="json", exclude={"requestId"})
         try:
             request_digest = hashlib.sha256(json.dumps(original, sort_keys=True, allow_nan=False).encode()).hexdigest()
@@ -77,16 +103,23 @@ def mount_video(app, view, set_status):
         route = configured_route()
         discovery = await app.state.gateway.discover_video()
         access(request, db, user, route)
-        selected = next((item for item in discovery.get("workflows", []) if item["id"] == input.workflowId), None)
-        if (discovery.get("available") is not True or discovery.get("managedInputReady") is not True
-            or not selected or not selected["selectable"] or selected.get("recipeSchema") != 11
-            or selected.get("definitionVersion") != input.definitionVersion
-            or selected.get("definitionDigest") != input.definitionDigest):
-            raise HTTPException(409, "Video recipe unavailable; refresh and select it again")
-        try:
-            parameters = video_parameters(selected, original)
-        except (ValueError, TypeError, KeyError):
-            raise HTTPException(422, "Unsupported video parameters or image roles") from None
+        omni = isinstance(input, OmniSubmission)
+        if omni:
+            if discovery.get("omni") is not True:
+                raise HTTPException(409, "Gemini video unavailable")
+            selected = {"id": input.workflowId, "video": {"mode": input.mode}}
+            parameters = {k: v for k, v in original.items() if k not in {"workflowId", "imageInputs"}}
+        else:
+            selected = next((item for item in discovery.get("workflows", []) if item["id"] == input.workflowId), None)
+            if (discovery.get("available") is not True or discovery.get("managedInputReady") is not True
+                or not selected or not selected["selectable"] or selected.get("recipeSchema") != 11
+                or selected.get("definitionVersion") != input.definitionVersion
+                or selected.get("definitionDigest") != input.definitionDigest):
+                raise HTTPException(409, "Video recipe unavailable; refresh and select it again")
+            try:
+                parameters = video_parameters(selected, original)
+            except (ValueError, TypeError, KeyError):
+                raise HTTPException(422, "Unsupported video parameters or image roles") from None
         quota_guard(db)
         for row in sorted(references.values(), key=lambda item: item.id.int):
             db.refresh(row, with_for_update=True)
@@ -111,7 +144,11 @@ def mount_video(app, view, set_status):
             upstream = dict(parameters)
             for role, row in references.items():
                 upstream[role] = await check_input(app.state.gateway, row)
-            workflow = await app.state.gateway.build_selected(selected, upstream)
+            if omni:
+                upstream["references"] = [upstream.pop(role) for role in references]
+                workflow = await app.state.gateway.build_omni(upstream)
+            else:
+                workflow = await app.state.gateway.build_selected(selected, upstream)
             access(request, db, user, route)
             for row in references.values():
                 db.refresh(row)

@@ -1,5 +1,6 @@
+import OmniVideo from './OmniVideo'
 import { useEffect, useRef, useState } from 'react'
-import { api, HTTPFailure, type Execution, type ParameterSpec, type VideoDiscovery, type VideoInput, type VideoWorkflow } from './api'
+import { api, HTTPFailure, type Asset, type Execution, type ParameterSpec, type VideoDiscovery, type VideoInput, type OmniInput, type VideoWorkflow } from './api'
 import { ResultPreview } from './Gallery'
 import { legalSeed, parameterProblem, ReferencePicker, seedDomain, validValue } from './WorkflowImage'
 import { useActionFeedback, type ReportProblem } from './ActionFeedback'
@@ -53,10 +54,12 @@ function Field({ name, spec, value, disabled, update, frameStep = 4 }: { name: s
       onChange={event => update(spec.type === 'boolean' ? event.target.checked : ['integer', 'number'].includes(spec.type) ? event.target.value === '' ? '' : Number(event.target.value) : event.target.value)} />}</label>
 }
 
-export default function Video({ csrf, accountKey, execution, onExecution, authorized = () => true }: {
+export default function Video({ csrf, accountKey, execution, onExecution, authorized = () => true,
+  active: visible = true, frameOffer, onDismissFrame, onFrameAvailability }: {
+  active?: boolean; frameOffer?: Asset | null; onDismissFrame?: () => void; onFrameAvailability?: (available: boolean) => void
   csrf: string; accountKey: string; execution: Execution | null; onExecution: (value: Execution | null) => void; authorized?: () => boolean
 }) {
-  const [tab, setTab] = useState<"generate" | "upscale" | "interpolate">("generate")
+  const [tab, setTab] = useState<"generate" | "omni" | "upscale" | "interpolate">("generate")
   const [discovery, setDiscovery] = useState<VideoDiscovery>({ available: false, workflows: [], managedInputReady: false })
   const [form, setForm] = useState<VideoDraft>({})
   const [checking, setChecking] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState('')
@@ -70,8 +73,14 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
   const item = discovery.workflows.find(value => value.id === form.workflowId)
   const problems: string[] = []
   const payload = videoPayload(form, item, message => problems.push(message))
-  const working = Object.values(referenceBusy).some(Boolean)
+  const [omniWorking, setOmniWorking] = useState(false)
+  const working = omniWorking || Object.values(referenceBusy).some(Boolean)
   const locked = busy || active || uncertain
+  const canAccept = Boolean(discovery.omni && discovery.managedInputReady && !locked && !checking && !working)
+  useEffect(() => { onFrameAvailability?.(canAccept) }, [canAccept, onFrameAvailability])
+  useEffect(() => {
+    if (frameOffer && discovery.omni) setTab('omni')
+  }, [frameOffer, discovery.omni])
   const missing = item?.referenceRoles?.some(role => references[role] !== true) ?? true
   if (checking) problems.push('Video service: availability is still being checked. Wait, then press Generate again.')
   else if (!discovery.available) problems.push('Video service: unavailable. Use Check again to refresh availability.')
@@ -83,6 +92,22 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
   const validation = useActionFeedback(problems)
   const duration = Number(form.additionalParameters?.frames) / Number(form.additionalParameters?.fps)
   const update = (name: string, value: unknown) => setForm(old => ({ ...old, additionalParameters: { ...old.additionalParameters, [name]: value } }))
+  async function sendVideo(payload: VideoInput | OmniInput) {
+      if (locked || working || checking || sending.current || !authorized()) return
+      sending.current = true
+      const version = epoch.current, requestId = crypto.randomUUID()
+      setBusy(true); setError(''); setPendingId(requestId)
+      try { sessionStorage.setItem(storageKey, requestId) }
+      catch { sending.current = false; setBusy(false); setPendingId(null); setError('Could not record this request in the browser session. No generation was submitted.'); return }
+      try {
+        const value = await api.videoSubmit(payload, requestId, csrf)
+        if (current(version)) { onExecution(value); window.location.hash = `execution/${value.id}` }
+      } catch (failure) {
+        if (!current(version)) return
+        if (failure instanceof HTTPFailure && failure.status < 500 && failure.status !== 401) { clearPending(); setPendingId(null); setError(failure.message) }
+        else { setUncertain(true); setError('Video submission could not be confirmed. No automatic retry was made. Check the existing request before submitting again.') }
+      } finally { sending.current = false; if (current(version)) setBusy(false) }
+  }
   async function check() {
     const version = epoch.current
     setChecking(true)
@@ -131,32 +156,27 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
     }, 2500)
     return () => { live = false; clearInterval(timer) }
   }, [execution?.id, execution?.state])
-  return <section className="panel"><span className="eyebrow">VIDEO</span><div className="row" aria-label="Video operation">{(["generate","upscale","interpolate"] as const).map(value => <button key={value} type="button" aria-pressed={tab === value} disabled={locked || working} onClick={() => setTab(value)}>{({generate:"Generate",upscale:"SeedVR2 Upscale",interpolate:"RIFE Interpolate"})[value]}</button>)}</div>
+  return <section className="panel"><span className="eyebrow">VIDEO</span><div className="row" aria-label="Video operation">{(["generate","upscale","interpolate"] as const).map(value => <button key={value} type="button" aria-pressed={tab === value} disabled={locked || working} onClick={() => setTab(value)}>{({generate:"Generate",upscale:"SeedVR2 Upscale",interpolate:"RIFE Interpolate"})[value]}</button>)}
+      {discovery.omni && <button type="button" aria-pressed={tab === 'omni'} disabled={locked || working}
+        onClick={() => setTab('omni')}>Gemini Omni Flash</button>}
+    </div>
+    {discovery.omni && <div hidden={tab !== 'omni'}>
+      <OmniVideo csrf={csrf} active={visible && tab === 'omni'} frameOffer={frameOffer} onDismissFrame={onDismissFrame}
+        authorized={authorized} locked={locked || checking} send={sendVideo} onWorking={setOmniWorking} />
+    </div>}
     <div hidden={tab !== "generate"}><h2>Animate an image</h2><p>Choose a start image and describe the motion.</p>
     <div className="row"><label>Video recipe<select disabled={locked || working} value={form.workflowId ?? ''} onChange={event => {
       const selected = discovery.workflows.find(recipe => recipe.id === event.target.value)
       if (selected) { setForm(videoDraft(selected)); setReferences({}); setError('') }
     }}><option value="" disabled>Choose a recipe</option>{form.workflowId && !item && <option value={form.workflowId} disabled>Previous recipe (unavailable)</option>}{discovery.workflows.map(recipe => <option key={recipe.id} value={recipe.id} disabled={!recipe.selectable}>{recipe.name}{recipe.selectable ? '' : ' (unavailable)'}</option>)}</select></label>
       <button type="button" disabled={checking || busy || working} onClick={check}>Check again</button></div>
-    {!discovery.available && <p role="status">{checking ? 'Checking Video availability…' : 'Video generation is unavailable. An available video service and recipe are required.'}</p>}
+    {!discovery.available && <p role="status">{checking ? 'Checking Video availability…' : discovery.omni ? 'Local generation is unavailable. Choose Gemini Omni Flash for paid video.' : 'Video generation is unavailable. An available video service and recipe are required.'}</p>}
     {item && item.definitionDigest !== form.definitionDigest && <p role="alert">This recipe changed. Select it again before generating. Your current draft has been kept.</p>}
     <form noValidate onSubmit={async event => {
       event.preventDefault()
       if (busy || sending.current || !validation.check()) return
       if (!payload || !discovery.available || !discovery.managedInputReady || checking || locked || working || missing || sending.current) return
-      sending.current = true
-      const version = epoch.current, requestId = crypto.randomUUID()
-      setBusy(true); setError(''); setPendingId(requestId)
-      try { sessionStorage.setItem(storageKey, requestId) }
-      catch { sending.current = false; setBusy(false); setPendingId(null); setError('Could not record this request in the browser session. No generation was submitted.'); return }
-      try {
-        const value = await api.videoSubmit(payload, requestId, csrf)
-        if (current(version)) { onExecution(value); window.location.hash = `execution/${value.id}` }
-      } catch (failure) {
-        if (!current(version)) return
-        if (failure instanceof HTTPFailure && failure.status < 500 && failure.status !== 401) { clearPending(); setPendingId(null); setError(failure.message) }
-        else { setUncertain(true); setError('Video submission could not be confirmed. No automatic retry was made. Check the existing request before submitting again.') }
-      } finally { sending.current = false; if (current(version)) setBusy(false) }
+      await sendVideo(payload)
     }}>
       {item && <>
         {(item.referenceRoles ?? []).map(role => <ReferencePicker key={`${item.id}-${role}`} enabled={discovery.managedInputReady} label={role === 'start_image' ? 'Start image' : 'End image'}
@@ -181,7 +201,7 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
       {validation.feedback}
       <button className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Generate video'}</button>
     </form></div>
-    <VideoPostprocess mode={tab === "generate" ? "upscale" : tab} visible={tab !== "generate"} csrf={csrf} execution={execution} locked={locked || working} authorized={authorized} onBusy={setBusy} onError={setError} onSubmit={async payload => {
+    <VideoPostprocess mode={tab === "interpolate" ? "interpolate" : "upscale"} visible={tab === "upscale" || tab === "interpolate"} csrf={csrf} execution={execution} locked={locked || working} authorized={authorized} onBusy={setBusy} onError={setError} onSubmit={async payload => {
       if (locked || working || sending.current || !authorized()) return
       sending.current = true; const version = epoch.current, requestId = crypto.randomUUID()
       setBusy(true); setError(""); setPendingId(requestId)

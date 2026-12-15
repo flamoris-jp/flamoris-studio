@@ -4,9 +4,13 @@ export type ParameterSpec = { type: string; label?: string; model_kind?: string;
 export type Workflow = { id: string; kind: string; name: string; selectable: boolean; referenceRoles?: string[]; recipeSchema?: number; liveProviderVerified?: boolean | null; reason: string | null; definitionVersion: number | null; definitionDigest: string | null; image: { mode: string; profile: string; dimensions: { mode: string; width?: number; height?: number } }; parameters: Record<string, ParameterSpec> }
 export type PostprocessInput = { sourceInputId: string; mode: "interpolate" | "upscale"; width?: number; height?: number; seed?: number }
 export type ManagedInput = { id: string; mimeType?: string; sizeBytes?: number; available: boolean; expiresAt?: string; thumbnailUrl: string | null; sourceAssetId?: string | null }
-export type Discovery = { available: boolean; templates: string[]; checkpoints: Model[]; loras: Model[]; workflows?: Workflow[]; managedInputReady?: boolean }
+export type Discovery = { nanoBanana?: boolean; available: boolean; templates: string[]; checkpoints: Model[]; loras: Model[]; workflows?: Workflow[]; managedInputReady?: boolean }
 export type VideoWorkflow = Omit<Workflow, 'image'> & { video: { profile: 'wan-video-v1' | 'minimax-h3-video-v1' | 'ltx-video-v1'; mode: 'i2v' | 'flf2v' } }
-export type VideoDiscovery = { available: boolean; workflows: VideoWorkflow[]; managedInputReady: boolean }
+export type VideoDiscovery = { omni?: boolean; available: boolean; workflows: VideoWorkflow[]; managedInputReady: boolean }
+export type OmniInput = {
+  workflowId: 'gemini-omni-1.2-flash'; prompt: string; aspect_ratio: string; mode: string
+  duration: number; resolution: string; imageInputs: Record<string, string>; accept_google_charge: true
+}
 export type VideoInput = { workflowId: string; definitionVersion: number; definitionDigest: string; additionalParameters: Record<string, unknown>; imageInputs: Record<string, string> }
 export type OutputRole = { port: string; role: string; index: number }
 export type AssetKind = 'all' | 'image' | 'video' | 'music' | 'speech' | 'other'
@@ -233,7 +237,7 @@ export const api = {
     finally { globalThis.clearTimeout(deadline) }
   },
   videoDiscovery: () => request<VideoDiscovery>('/api/generation/video/discovery'),
-  videoSubmit: (input: VideoInput, requestId: string, csrf: string) => post<Execution>('/api/generation/video/jobs', { ...input, requestId }, csrf),
+  videoSubmit: (input: VideoInput | OmniInput, requestId: string, csrf: string) => post<Execution>('/api/generation/video/jobs', { ...input, requestId }, csrf),
   videoRequest: (requestId: string) => request<Execution>(`/api/generation/video/requests/${encodeURIComponent(requestId)}`),
   musicRequest: (requestId: string) => request<Execution>(`/api/generation/music/requests/${encodeURIComponent(requestId)}`),
   nativeMusicDiscovery: () => request<{compose: boolean; generate: boolean; limits?: import('./YuE2NativeControls').NativeYuE2Limits}>('/api/generation/music/native/discovery'),

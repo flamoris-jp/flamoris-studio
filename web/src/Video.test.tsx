@@ -199,3 +199,71 @@ test('LTX accepts its own 8n+1 frame grid and rejects other geometry', () => {
     expect(videoPayload({ ...form, additionalParameters: { ...form.additionalParameters, ...changes } }, value)).toBeNull()
   }
 })
+
+test('Omni is usable without a local workflow and sends only after confirmation', async () => {
+  vi.mocked(api.videoDiscovery).mockResolvedValue({ omni: true, available: false, workflows: [], managedInputReady: false })
+  const send = vi.spyOn(api, 'videoSubmit').mockResolvedValue(queued)
+  await show()
+  await act(async () => button('Gemini Omni Flash').click())
+  const action = button('Generate with Google')
+  const form = action.closest('form')!
+  await change(form.querySelector('textarea')!, 'Slow pan')
+  await act(async () => action.click())
+  expect(send).not.toHaveBeenCalled()
+  await act(async () => form.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+  await act(async () => action.click())
+  expect(send).toHaveBeenCalledOnce()
+  expect(send.mock.calls[0][0]).toMatchObject({ workflowId: 'gemini-omni-1.2-flash', prompt: 'Slow pan',
+    duration: 3, mode: 'text', imageInputs: {}, accept_google_charge: true })
+})
+
+test('Image results can become ordered Omni frames without a Google submission or inherited consent', async () => {
+  vi.mocked(api.videoDiscovery).mockResolvedValue({ omni: true, available: false, workflows: [], managedInputReady: true })
+  const send = vi.spyOn(api, 'videoSubmit').mockResolvedValue(queued)
+  const create = vi.spyOn(api, 'createInput').mockImplementation(async id => ({
+    id: id === 'first' ? HANDLE : REQUEST, sourceAssetId: id, available: true, thumbnailUrl: null,
+  }))
+  const offer = (id: string) => ({ id, displayName: id + '.png' } as import('./api').Asset)
+  function Editor() {
+    const [asset, setAsset] = useState<import('./api').Asset | null>(null)
+    const [available, setAvailable] = useState(false)
+    return <>
+      <button disabled={!available} onClick={() => setAsset(offer('first'))}>Use first</button>
+      <button disabled={!available} onClick={() => setAsset(offer('last'))}>Use last</button>
+      <Video csrf="csrf" accountKey="a" execution={null} onExecution={vi.fn()} frameOffer={asset}
+        onFrameAvailability={setAvailable} onDismissFrame={() => setAsset(null)} />
+    </>
+  }
+  await act(async () => root.render(<Editor />))
+  await act(async () => button('Gemini Omni Flash').click())
+  const generate = button('Generate with Google')
+  const form = generate.closest('form')!
+  await change(form.querySelector('textarea')!, 'Slow pan')
+  const consent = form.querySelector<HTMLInputElement>('input[type=checkbox]')!
+  await act(async () => consent.click())
+  expect(consent.checked).toBe(true)
+  await act(async () => button('Use first').click())
+  expect(consent.checked).toBe(false)
+  expect(generate.disabled).toBe(true)
+  expect(create).not.toHaveBeenCalled()
+  await act(async () => button('Use as start image').click())
+  expect(create).toHaveBeenCalledWith('first', 'csrf')
+  await act(async () => button('Use last').click())
+  expect(button('Replace start image')).toBeTruthy()
+  await act(async () => button('Keep current draft').click())
+  expect(create).toHaveBeenCalledTimes(1)
+  await act(async () => button('Use last').click())
+  create.mockRejectedValueOnce(new Error('unavailable'))
+  await act(async () => button('Use as end image').click())
+  expect(form.textContent).toContain('No video was requested')
+  expect(button('Replace start image')).toBeTruthy()
+  await act(async () => button('Use as end image').click())
+  await act(async () => generate.click())
+  expect(send).not.toHaveBeenCalled()
+  expect(sessionStorage.length).toBe(0)
+  await act(async () => consent.click())
+  await act(async () => generate.click())
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(send.mock.calls[0][0]).toMatchObject({ mode: 'frames', prompt: 'Slow pan',
+    imageInputs: {start_image: HANDLE, end_image: REQUEST}, accept_google_charge: true })
+})
