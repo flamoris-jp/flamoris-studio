@@ -313,3 +313,39 @@ def test_ltx_uses_its_own_frame_grid_and_geometry():
             video_parameters(item, {"imageInputs": images, "additionalParameters": changes})
     raw["video"]["mode"] = "flf2v"
     assert normalize_video_catalog({"descriptors": [raw]}) == []
+
+
+def test_omni_external_consent_owner_order_and_retry(clients):
+    a, b, gateway, _, ca, cb, original, calls, submissions = setup(clients)
+    handle = original["imageInputs"]["start_image"]
+    body = {
+        "workflowId": "gemini-omni-1.2-flash", "requestId": str(uuid.uuid4()),
+        "prompt": "Turn slowly", "mode": "start", "imageInputs": {"start_image": handle},
+        "aspect_ratio": "16:9", "duration": 3, "resolution": "360p", "accept_google_charge": True,
+    }
+
+    async def discover():
+        calls.append("discover")
+        return {"omni": True, "available": False, "managedInputReady": False, "workflows": []}
+
+    async def build(params):
+        calls.append(params)
+        return RECIPE
+
+    gateway.discover_video, gateway.build_omni = discover, build
+
+    def submit(client, token, **patch):
+        return client.post("/api/generation/video/jobs", json={**body, **patch},
+                           headers={"X-CSRF-TOKEN": token})
+
+    assert submit(b, cb).status_code == 404
+    assert submit(a, ca, accept_google_charge=False).status_code == 422
+    assert submit(a, ca, mode="frames", imageInputs={"start_image": handle, "end_image": handle},
+                  duration=11).status_code == 422
+    assert not calls and not submissions
+    result = submit(a, ca)
+    assert result.status_code == 201, result.text
+    assert calls[1]["references"] == list(gateway.input_records)
+    assert submit(a, ca).json()["id"] == result.json()["id"]
+    assert len(submissions) == 1
+    assert submit(a, ca, duration=4).status_code == 409

@@ -199,3 +199,20 @@ test('LTX accepts its own 8n+1 frame grid and rejects other geometry', () => {
     expect(videoPayload({ ...form, additionalParameters: { ...form.additionalParameters, ...changes } }, value)).toBeNull()
   }
 })
+
+test('Omni is usable without a local workflow and sends only after confirmation', async () => {
+  vi.mocked(api.videoDiscovery).mockResolvedValue({ omni: true, available: false, workflows: [], managedInputReady: false })
+  const send = vi.spyOn(api, 'videoSubmit').mockResolvedValue(queued)
+  await show()
+  await act(async () => button('Gemini Omni Flash').click())
+  const action = button('Generate with Google')
+  const form = action.closest('form')!
+  await change(form.querySelector('textarea')!, 'Slow pan')
+  await act(async () => action.click())
+  expect(send).not.toHaveBeenCalled()
+  await act(async () => form.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+  await act(async () => action.click())
+  expect(send).toHaveBeenCalledOnce()
+  expect(send.mock.calls[0][0]).toMatchObject({ workflowId: 'gemini-omni-1.2-flash', prompt: 'Slow pan',
+    duration: 3, mode: 'text', imageInputs: {}, accept_google_charge: true })
+})
