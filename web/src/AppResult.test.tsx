@@ -268,3 +268,23 @@ test('late Image cancellation cannot restore the previous account execution', as
   expect(host.textContent).not.toContain('previous-private.png')
   expect(window.location.hash).toBe('')
 })
+
+test('Nano Banana stays selectable while local discovery is pending or failed', async () => {
+  window.location.hash = ''
+  vi.spyOn(api, 'styles').mockResolvedValue({items: []})
+  let fail!: () => void
+  vi.mocked(api.discovery).mockImplementation(() => new Promise((_, reject) => { fail = () => reject(new Error('local')) }))
+  const check = vi.spyOn(api, 'nanoAvailability').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({nanoBanana:true})
+  const submit = vi.spyOn(api, 'submit')
+  await act(async () => root.render(<App />))
+  const button = (s:string) => [...host.querySelectorAll('button')].find(b => b.textContent === s)!
+  expect(host.textContent).toContain('ローカルの画像モデルを確認中')
+  await act(async () => button('Nano Banana 3 · 有料').click())
+  expect(button('Googleで有料生成').disabled).toBe(true)
+  await act(async () => button('Google接続を再確認').click())
+  expect(button('Googleで有料生成').disabled).toBe(false)
+  await act(async () => fail())
+  expect(button('Googleで有料生成').disabled).toBe(false)
+  expect(check).toHaveBeenCalledTimes(2)
+  expect(submit).not.toHaveBeenCalled()
+})

@@ -228,6 +228,7 @@ export const api = {
     post<{ userName: string }>('/api/account/email', { email, currentPassword }, csrf),
   changePassword: (currentPassword: string, newPassword: string, confirmPassword: string, csrf: string) =>
     post<{ ok: boolean }>('/api/account/password', { currentPassword, newPassword, confirmPassword }, csrf),
+  nanoAvailability: () => request<{ nanoBanana: boolean }>('/api/generation/image/nano-availability'),
   discovery: () => request<Discovery>('/api/generation/image/discovery'),
   postprocessDiscovery: () => request<{ interpolate: boolean; upscale: boolean }>("/api/generation/video/postprocess/discovery"),
   postprocessSubmit: (input: PostprocessInput, requestId: string, csrf: string) => post<Execution>("/api/generation/video/postprocess/jobs", { ...input, requestId }, csrf),

@@ -458,6 +458,12 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
     def status():
         return {"healthy": True, "service": "studio"}
 
+    @app.get("/api/generation/image/nano-availability")
+    async def nano_availability(_: uuid.UUID = Depends(authenticated_user)):
+        # Do not wait for local models, workflow manifests or a GPU readiness check.
+        ready = await app.state.gateway.nano_ready()
+        return JSONResponse({"nanoBanana": ready is True}, headers={"Cache-Control":"private, no-store"})
+
     @app.get("/api/generation/image/discovery")
     async def discovery(_: uuid.UUID = Depends(authenticated_user)):
         return await app.state.gateway.discover()
@@ -1029,6 +1035,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
             if current_user(request, db) != user_id:
                 raise HTTPException(401)
             owned_asset(db, execution_id, asset_id, user_id)
+            db.rollback()
             return await app.state.gateway.prepare_asset(upstream_id)
         finally:
             slots.release()
@@ -1038,7 +1045,17 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
         if asset.size_bytes and asset.size_bytes > max_bytes:
             raise GatewayError("asset_too_large")
         if asset.size_bytes is not None and asset.size_bytes <= NATIVE_IMAGE_BYTES:
-            data, mime = await app.state.gateway.content(asset.upstream_asset_id, max_bytes)
+            # Image history and the main preview can request the same execution.
+            # Never hold the synchronous DB lock while waiting on Generation.
+            upstream_id = asset.upstream_asset_id
+            execution_id, asset_id = asset.execution_id, asset.id
+            db.rollback()
+            data, mime = await app.state.gateway.content(upstream_id, max_bytes)
+            if current_user(request, db) != user_id:
+                raise HTTPException(401)
+            asset = owned_asset(db, execution_id, asset_id, user_id)
+            if asset.upstream_asset_id != upstream_id:
+                raise HTTPException(404)
         else:
             # Release the row lock before remote I/O. An owner/deletion check is
             # repeated at every read, including retries.

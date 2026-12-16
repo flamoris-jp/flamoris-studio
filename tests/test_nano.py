@@ -55,3 +55,46 @@ def test_mask_and_layer_modes_require_exact_input_counts():
                   dict(references=refs, mask_edit=True, layers=True)]:
         with pytest.raises(ValueError):
             NanoRequest(**base, **patch)
+
+
+def test_nano_availability_is_independent_of_local_catalog(clients):
+    a, b, gateway, _ = clients
+    path = "/api/generation/image/nano-availability"
+    assert b.get(path).status_code == 401
+    register(a, "nano-check@example.test")
+
+    async def fail():
+        raise AssertionError("Local workflow discovery must not run")
+
+    async def ready():
+        return True
+
+    gateway.discover = fail
+    gateway.nano_ready = ready
+    response = a.get(path)
+    assert response.json() == {"nanoBanana": True}
+    assert "no-store" in response.headers["cache-control"]
+    assert gateway.submit_count == 0
+
+
+def test_preview_releases_execution_lock_before_read(clients):
+    from sqlalchemy import text
+    from test_studio import image_request
+
+    a, _, gateway, factory = clients
+    csrf = register(a, "preview-check@example.test")
+    key = a.post("/api/generation/image/jobs", json=image_request(),
+                 headers={"X-CSRF-TOKEN": csrf}).json()["id"]
+    asset = a.get(f"/api/executions/{key}/result").json()["assets"][0]
+    original = gateway.content
+    reads = []
+
+    async def content(*args):
+        with factory() as probe:
+            probe.execute(text("SELECT id FROM executions WHERE id=:id FOR UPDATE NOWAIT"), {"id": key})
+            reads.append(key)
+        return await original(*args)
+
+    gateway.content = content
+    assert a.get(asset["previewUrl"]).status_code == 200
+    assert reads == [key]

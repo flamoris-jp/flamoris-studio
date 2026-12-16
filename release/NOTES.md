@@ -1,3 +1,3 @@
-# flamoris-studio 1.7.0
+# Studio 1.7.1
 
-Image and Video workspaces with Agent, named inputs, masks, layers, frame capture and video tools. Apply migration 20261216_14. Signed shared drafts and direct Files imports require private grants described in docs/NANO_BANANA.md.
+Keep Nano Banana visible during local discovery. Check Google availability independently on selection. Do not fetch full image originals for every history thumbnail. Release the execution lock before native image transfer and re-check user and asset ownership on return. No new migration.
