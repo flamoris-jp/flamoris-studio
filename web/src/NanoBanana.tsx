@@ -25,11 +25,13 @@ export default function NanoBanana({
   busy,
   submit,
   active = true,
+  connected = true,
 }: {
   csrf: string
   busy: boolean
   submit: (payload: unknown) => Promise<void>
   active?: boolean
+  connected?: boolean
 }) {
   const [prompt, setPrompt] = useState('')
   const [size, setSize] = useState<Size>('1K')
@@ -124,7 +126,7 @@ export default function NanoBanana({
   const change = (index: number, update: Slot) =>
     setSlots((old) => old.map((slot, i) => (i === index ? { ...slot, ...update } : slot)))
   async function generate() {
-    if (!active || locked || offer || sending.current) return
+    if (!active || !connected || locked || offer || sending.current) return
     if (layers && slots.filter((m) => m.id).length !== 1)
       return report('レイヤー分解する画像を1枚だけ選んでください。')
     if (direction.issue) return report(direction.issue)
@@ -311,7 +313,7 @@ export default function NanoBanana({
           入力などの料金は別途かかる場合があります。送信後は取り消せません。
         </p>
         {error && <p role="alert">{error}</p>}
-        <button type="button" className="primary" disabled={!active || locked || !!offer} onClick={generate}>
+        <button type="button" className="primary" disabled={!active || !connected || locked || !!offer} onClick={generate}>
           {busy ? '送信中…' : 'Googleで有料生成'}
         </button>
       </form>

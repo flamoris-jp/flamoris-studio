@@ -84,7 +84,8 @@ export function MediaStage({ kind, active, execution, actions, details, children
       {items.map((item,i) => <button key={item.id} type="button" title={item.displayName} aria-label={item.displayName}
         aria-pressed={current.id === item.id} disabled={item.id === other?.id}
         onClick={() => pick({id:item.id,result})}>
-        {item.hasThumbnail || kind === 'image' ? <img loading="lazy" alt="" src={item.hasThumbnail ? item.thumbnailUrl : item.previewUrl}/> : <span>▷ {i+1}</span>}
+        {item.hasThumbnail ? <img loading="lazy" alt="" src={item.thumbnailUrl}/> :
+          <span>{kind === 'image' ? '画像' : '▷'} {i+1}<br/>{item.displayName.slice(-14)}</span>}
         {other && (item.id === other.id || current.id === item.id) && <em>{item.id === other.id ? 'A' : 'B'}</em>}
       </button>)}
       {!loading && !items.length && !error && <small>作品を生成すると、ここから見返せます。</small>}

@@ -83,6 +83,8 @@ export default function App() {
   const [offer,setOffer]=useState<Transfer|null>(null)
   const [session, setSession] = useState<Session | null>(null)
   const [googleImage, setGoogleImage] = useState(false)
+  const [nanoStatus, setNanoStatus] = useState<'idle' | 'checking' | 'ready' | 'off' | 'error'>('idle')
+  const [nanoAttempt, retryNano] = useState(0)
   const [chatOpen, setChatOpen] = useState(() => !window.matchMedia?.('(max-width: 1149px)').matches)
   const [section, setSection] = useState<string>('Image')
   const [discovery, setDiscovery] = useState<Discovery | null>(null)
@@ -142,10 +144,26 @@ export default function App() {
     if (!session?.authenticated) return
     let active = true
     const version = accountEpoch.current
+    setDiscovery(null)
+    setGoogleImage(false)
+    setNanoStatus('idle')
     api.discovery().then(value => { if (active && currentAccount(version)) setDiscovery(value) })
       .catch(() => { if (active && currentAccount(version)) setDiscovery({ available: false, checkpoints: [], loras: [], templates: [] }) })
     return () => { active = false }
   }, [session?.authenticated, session?.accountKey ?? session?.userName])
+  const nanoReady = nanoStatus === 'ready' || (nanoStatus === 'idle' && discovery?.nanoBanana === true)
+  useEffect(() => {
+    if (!session?.authenticated || !googleImage) return
+    const version = accountEpoch.current
+    let active = true
+    setNanoStatus('checking')
+    api.nanoAvailability().then(value => {
+      if (active && currentAccount(version)) setNanoStatus(value.nanoBanana === true ? 'ready' : 'off')
+    }).catch(() => {
+      if (active && currentAccount(version)) setNanoStatus('error')
+    })
+    return () => { active = false }
+  }, [session?.authenticated, session?.accountKey ?? session?.userName, googleImage, nanoAttempt])
   useEffect(() => { if (discovery?.checkpoints.length) setForm(old => old.checkpoint ? old : { ...old, checkpoint: discovery.checkpoints[0].name }) }, [discovery])
   useEffect(() => {
     if (!session?.authenticated) { setPreferencesReady(false); return }
@@ -224,7 +242,7 @@ export default function App() {
     <main><header><div><span className="eyebrow">CREATIVE CONTROL PLANE</span><h1>{section}</h1></div></header>
     {diagnosticReference && section !== 'Logs' && <div className="diagnostic-notice" role="status">Error reference: <code>{diagnosticReference}</code> <button onClick={() => { setLogReference(diagnosticReference); setSection('Logs') }}>View logs</button><button aria-label="Dismiss error reference" onClick={() => setDiagnosticReference('')}>×</button></div>}
     <StudioContext.Provider value={{current:director,account:session.accountKey??session.userName??'',offer,
-      nano:!!discovery?.nanoBanana&&!busy,video:canOfferFrame,transfer:value=>{
+      nano:nanoReady&&!busy,video:canOfferFrame,transfer:value=>{
         if(signingOut.current)return
         setOffer(value)
         if(!value)return
@@ -269,11 +287,17 @@ export default function App() {
         <h2>画像をつくる</h2>
         <div className="methods" aria-label="画像の生成方法">
           <button type="button" disabled={busy} aria-pressed={!googleImage} onClick={() => setGoogleImage(false)}>ローカル</button>
-          {discovery?.nanoBanana && <button type="button" disabled={busy} aria-pressed={googleImage} onClick={() => setGoogleImage(true)}>Nano Banana 3 · 有料</button>}
+          <button type="button" disabled={busy} aria-pressed={googleImage} onClick={() => setGoogleImage(true)}>Nano Banana 3 · 有料</button>
         </div>
       {preferencesError && <p role="alert" className="error">{preferencesError}</p>}
       {error && <p role="alert" className="error">{error}</p>}
-      {discovery?.nanoBanana && <NanoBanana active={section === 'Image' && googleImage} key={session.accountKey ?? session.userName}
+      {googleImage && !nanoReady && <div role="status" className="reference-note">
+        {nanoStatus === 'off' ? '生成サーバーでNano Banana 3を利用できません。' :
+          nanoStatus === 'error' ? 'Studioから生成サーバーに接続できませんでした。' : 'Nano Banana 3 の接続を確認中…'}
+        {(nanoStatus === 'error' || nanoStatus === 'off') &&
+          <button type="button" onClick={() => retryNano(x => x + 1)}>Google接続を再確認</button>}
+      </div>}
+      {(googleImage || nanoStatus !== 'idle' || nanoReady) && <NanoBanana connected={nanoReady} active={section === 'Image' && googleImage} key={session.accountKey ?? session.userName}
         csrf={session.csrfToken} busy={busy} submit={async payload => {
           const version = accountEpoch.current
           setBusy(true); setError(''); setExecution(null); setResultSettings(null)
@@ -289,8 +313,18 @@ export default function App() {
             if (currentAccount(version)) setBusy(false)
           }
         }} />}
-        <div hidden={Boolean(googleImage && discovery?.nanoBanana)}>
-      {!discovery?.available && <section className="panel"><h2>{discovery?.nanoBanana ? 'Local generation unavailable' : 'Image generation unavailable'}</h2><p>You can prepare a reference below. Generation requires an available image service.</p><button onClick={() => { const version = accountEpoch.current; api.discovery().then(value => { if (currentAccount(version)) setDiscovery(value) }).catch(() => { if (currentAccount(version)) setError('Service unavailable.') }) }}>Check again</button></section>}
+        <div hidden={googleImage}>
+      {discovery === null && <p role="status">ローカルの画像モデルを確認中…</p>}
+      {discovery && !discovery.available && <section className="panel">
+        <h2>ローカル画像生成を利用できません</h2>
+        <p>Googleの画像生成は上の「Nano Banana 3」から選べます。</p>
+        <button type="button" onClick={() => {
+          const version = accountEpoch.current
+          setDiscovery(null)
+          api.discovery().then(value => { if (currentAccount(version)) setDiscovery(value) })
+            .catch(() => { if (currentAccount(version)) setDiscovery({ available: false, checkpoints: [], loras: [], templates: [] }) })
+        }}>Check again</button>
+      </section>}
       <ImageEditor discovery={discovery ?? { available: false, checkpoints: [], loras: [], templates: [] }} busy={busy} form={form} setForm={setForm} csrf={session.csrfToken} onReset={() => { imageDraftEpoch.current += 1; setError('') }} onSubmit={async form => {
         const version = accountEpoch.current
         setBusy(true); setError(''); setExecution(null); setResultSettings(null)
