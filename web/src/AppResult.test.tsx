@@ -15,6 +15,7 @@ const asset: Asset = { id: 'asset', executionId: '00000000-0000-4000-8000-000000
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   window.location.hash = `execution/${asset.executionId}`
+  vi.spyOn(api, 'externalImportAvailability').mockResolvedValue({ available: false })
   vi.spyOn(api, 'assets').mockResolvedValue({ items: [], nextOffset: null })
   vi.spyOn(api, 'session').mockResolvedValue({ authenticated: true, userName: 'owner@example.test',
     csrfToken: 'csrf', allowRegistration: false })
@@ -291,7 +292,7 @@ test('Nano Banana stays selectable while local discovery is pending or failed', 
 })
 
 test.each(['image', 'video'] as const)('syncs linked %s in the active editor only', async kind => {
-  vi.spyOn(api, 'externalImportAvailability').mockResolvedValue({ available: true })
+  vi.mocked(api.externalImportAvailability).mockResolvedValue({ available: true })
   const sync = vi.spyOn(api, 'syncExternal').mockResolvedValue({ imported: 1, nextCursor: 1, hasMore: false })
   const linked: Asset = { ...asset, origin: 'external', mediaKind: kind,
     mimeType: kind === 'video' ? 'video/mp4' : 'image/png', displayName: 'linked-' + kind }

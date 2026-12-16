@@ -14,6 +14,7 @@ function asset(id: string, video = false): Asset {
 }
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.spyOn(api, 'externalImportAvailability').mockResolvedValue({ available: false })
   host = document.createElement('div')
   root = createRoot(host)
 })
@@ -25,14 +26,14 @@ afterEach(async () => {
 
 test('compare full images, save the selected take, then focus a new result', async () => {
   vi.spyOn(api, 'assets').mockResolvedValue({items: [asset('a'), asset('b'), asset('c')], nextOffset: null})
-  await act(async () => root.render(<MediaStage kind="image" active execution={null}/>))
+  await act(async () => root.render(<MediaStage csrf="csrf" kind="image" active execution={null}/>))
   expect(api.assets).toHaveBeenCalledWith(0, 'image')
   await act(async () => host.querySelector<HTMLButtonElement>('.stage-tools button')!.click())
   await act(async () => host.querySelector<HTMLButtonElement>('[title="c"]')!.click())
   const previews = () => [...host.querySelectorAll('.stage-glass img')].map(img => img.getAttribute('src'))
   expect(previews()).toEqual(['/preview/a', '/preview/c'])
   expect(host.querySelector('a')?.getAttribute('href')).toBe('/download/c')
-  await act(async () => root.render(<MediaStage kind="image" active execution={{
+  await act(async () => root.render(<MediaStage csrf="csrf" kind="image" active execution={{
     id: 'new', state: 'completed', submittedAt: '', assets: [asset('new')],
   }}/>))
   expect(previews()).toEqual(['/preview/new'])
@@ -40,7 +41,7 @@ test('compare full images, save the selected take, then focus a new result', asy
 
 test('hidden video stage neither requests history nor keeps a player mounted', async () => {
   vi.spyOn(api, 'assets').mockResolvedValue({items: [asset('wrong'), asset('take', true)], nextOffset: null})
-  const show = (active: boolean) => act(async () => root.render(<MediaStage kind="video" active={active} execution={null}/>))
+  const show = (active: boolean) => act(async () => root.render(<MediaStage csrf="csrf" kind="video" active={active} execution={null}/>))
   await show(false)
   expect(api.assets).not.toHaveBeenCalled()
   await show(true)
