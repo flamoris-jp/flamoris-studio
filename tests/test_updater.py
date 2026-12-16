@@ -48,7 +48,7 @@ class ReadOnlyDatabase(PostgresResource):
 
 
 @pytest.mark.parametrize("uncertain", [False, True])
-@pytest.mark.parametrize("schema", ["20261005_12", "20261012_13"])
+@pytest.mark.parametrize("schema", ["20261005_12", "20261012_13", "20261216_14"])
 def test_owner_retains_history_and_unknown_requests(tmp_path, uncertain, schema):
     history = [schema]
     database = ReadOnlyDatabase(history, uncertain)
