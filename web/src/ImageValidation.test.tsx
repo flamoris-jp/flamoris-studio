@@ -49,7 +49,7 @@ test('Ready accepts a click and explains invalid native-required and numeric fie
   expect(feedback()?.textContent).toContain('Scheduler:')
   expect(document.activeElement).toBe(feedback())
   expect(submit).not.toHaveBeenCalled()
-  await edit('Positive prompt', 'city at night')
+  await edit('描きたいもの', 'city at night')
   await edit('width', '512')
   await edit('Seed', '')
   await edit('Scheduler', 'normal')

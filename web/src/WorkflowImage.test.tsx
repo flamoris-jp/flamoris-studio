@@ -65,12 +65,12 @@ test('Clear inputs resets the complete draft and picker while keeping saved Styl
   await act(async () => root.render(<Editor />))
   const style = host.querySelectorAll('select')[2]
   await act(async () => { style.value = 'style'; style.dispatchEvent(new Event('change', { bubbles: true })) })
-  host.querySelector('details')!.open = true
+  host.querySelectorAll('details').forEach(panel => { panel.open = true })
   await click('Clear inputs')
   expect(draft).toEqual(initialImageDraft('model'))
   expect(host.querySelector('img')).toBeNull()
   expect(host.querySelector('[role="dialog"]')).toBeNull()
-  expect(host.querySelector('details')!.open).toBe(false)
+  expect(host.querySelector('details[open]')).toBeNull()
   expect(style.value).toBe('')
   expect([...style.options].some(option => option.textContent === 'Recipe')).toBe(true)
   expect([...host.querySelectorAll('label')].find(label => label.textContent === 'Style name')!.querySelector('input')!.value).toBe('')
@@ -142,7 +142,7 @@ test('Clear inputs is disabled during submission', async () => {
 test('builtin selection submits bounded parameters without a reference gate', async () => {
   const submit = await show(); await selectWorkflow()
   expect(button('Generate image').disabled).toBe(false)
-  expect(button('Choose from Assets').disabled).toBe(true)
+  expect(button('Assetsから選ぶ').disabled).toBe(true)
   await click('Generate image')
   expect(submit).toHaveBeenCalledTimes(1)
   expect(submit.mock.calls[0][0]).toMatchObject({ workflowId: workflow.id, workflowKind: 'builtin', positivePrompt: 'keep this prompt' })
@@ -164,7 +164,7 @@ test('builtin model domain and editable dimensions remain explicit in the editor
 
 test('builtin generation does not depend on reference infrastructure', async () => {
   await show({ ...discovery, managedInputReady: false }); await selectWorkflow()
-  expect(button('Choose from Assets').disabled).toBe(true)
+  expect(button('Assetsから選ぶ').disabled).toBe(true)
   expect(button('Generate image').disabled).toBe(false)
 })
 
@@ -326,7 +326,7 @@ test('local upload prepares a private reference before readiness but cannot be i
 
 test('preparing uploads while infrastructure is offline keeps generation blocked', async () => {
   const submit = await show({ ...discovery, available: false, managedInputReady: false }); await selectWorkflow()
-  expect(button('Upload image').disabled).toBe(false)
+  expect(button('画像をアップロード').disabled).toBe(false)
   await chooseFile([new File(['fixture'], 'x.webp', { type: 'image/webp' })])
   expect(api.uploadInput).toHaveBeenCalledTimes(1)
   await expectValidationExplanation()

@@ -365,6 +365,7 @@ export function ImageEditor({ discovery, onSubmit, onReset, busy, form, setForm,
     setSelectedStyle(''); setStyleName(''); setStyleError('')
     setValidationAttempt(0)
     setResetVersion(old => old + 1)
+    positivePrompt.current?.form?.querySelectorAll('details').forEach(panel => { panel.open = false })
     positivePrompt.current?.focus()
   }
   const selected = discovery.workflows?.find(item => item.id === form.workflowId)
@@ -416,7 +417,7 @@ export function ImageEditor({ discovery, onSubmit, onReset, busy, form, setForm,
     } catch (e) { setStyleError(e instanceof Error ? e.message : 'Style operation failed.') }
     finally { setStyleBusy(false) }
   }
-  return <form className="panel editor" noValidate onSubmit={event => {
+  return <form className="panel editor" aria-label="Local image" noValidate onSubmit={event => {
     event.preventDefault()
     if (busy) return
     if (!valid || !payload) { setValidationAttempt(old => old + 1); return }
@@ -436,13 +437,16 @@ export function ImageEditor({ discovery, onSubmit, onReset, busy, form, setForm,
       {styleError && <p role="alert" className="error">{styleError}</p>}<small>Applying a Style changes the prompts; edits afterward are your own draft.</small></div></details>
     <label>描きたいもの<textarea ref={positivePrompt} required maxLength={20000} rows={4} placeholder="被写体、背景、光の雰囲気など…" value={form.positivePrompt} onChange={e => set('positivePrompt', e.target.value)} /></label>
     <label>入れたくないもの（任意）<textarea maxLength={20000} rows={2} value={form.negativePrompt} onChange={e => set('negativePrompt', e.target.value)} /></label>
-    {referenceRoles.filter(role => selected?.referenceRoles?.includes(role) || form[referenceFields[role]]).map(role => <ReferencePicker key={`${role}-${resetVersion}`} enabled={Boolean(discovery.managedInputReady && selected?.referenceRoles?.includes(role))}
+    {referenceRoles.length > 0 && <details open={referenceRoles.some(role => selected?.referenceRoles?.includes(role) || form[referenceFields[role]])}>
+    <summary>参照画像を準備する</summary>
+    {referenceRoles.map(role => <ReferencePicker key={`${role}-${resetVersion}`} enabled={Boolean(discovery.managedInputReady && selected?.referenceRoles?.includes(role))}
       label={{ initial_image: "Initial image (img2img)", character_image: "Character reference", style_image: "Visual style reference", control_image: "Pose / structure reference" }[role]}
       help={selected?.referenceRoles?.includes(role) ? ({ initial_image: "Redraw this image. Lower denoise keeps more of the original.", character_image: "Use this character's appearance as a guide. Exact identity is not guaranteed.", style_image: "Use the colors and drawing style of this image as a guide.", control_image: "Upload a prepared pose, depth or edge map matching this workflow's ControlNet model. A photograph is not automatically converted." }[role]) : undefined}
       inputId={form[referenceFields[role]] as string | null | undefined} csrf={csrf} disabled={busy || (referenceBusy && !busyReferences[role])}
       onChange={id => { setForm(old => ({ ...old, [referenceFields[role]]: id })); setReferenceAvailability(old => ({ ...old, [role]: !id })) }}
       onAvailability={available => setReferenceAvailability(old => old[role] === available ? old : ({ ...old, [role]: available }))}
       onBusy={working => setBusyReferences(old => ({ ...old, [role]: working }))} />)}
+    </details>}
     {Object.entries(referenceFields).some(([role, field]) => form[field] && !selected?.referenceRoles?.includes(role)) && <p role="alert">This workflow does not use every attached reference. Remove the reference images this workflow does not support, or choose another workflow.</p>}
     {!referencesValid && <p role="alert">Choose an available image for every reference used by this workflow.</p>}
     <div className="fields four">{(['width', 'height', 'steps', 'cfg'] as const).map(key => <label key={key}>{key}<input disabled={!supports(key)} type="number" min={spec(key)?.minimum ?? (key === 'steps' ? 1 : key === 'cfg' ? 0 : 64)} max={spec(key)?.maximum ?? (key === 'steps' ? 150 : key === 'cfg' ? 100 : 4096)} step={spec(key)?.multiple_of ?? (key === 'cfg' ? 'any' : key === 'steps' ? 1 : 8)} value={form[key]} onChange={e => set(key, e.target.value)} /></label>)}</div>
