@@ -80,6 +80,7 @@ export function imagePayload(form: ImageDraft, report?: (message: string) => voi
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [googleImage, setGoogleImage] = useState(false)
+  const [chatOpen, setChatOpen] = useState(() => !window.matchMedia?.('(max-width: 1149px)').matches)
   const [section, setSection] = useState<string>('Image')
   const [discovery, setDiscovery] = useState<Discovery | null>(null)
   const [execution, setExecution] = useState<Execution | null>(null)
@@ -213,11 +214,19 @@ export default function App() {
   }, [execution?.id, execution?.state, session?.authenticated, session?.accountKey ?? session?.userName])
   if (!session) return <div className="center"><h1>FLAMORIS Studio</h1><p>{error || 'Connecting…'}</p></div>
   if (!session.authenticated) return <Account allowRegistration={session.allowRegistration} onReady={setSession} />
-  return <div className={section === "Video" || section === "Image" ? "layout creative" : "layout"}><aside><div className="brand">✦ <strong>FLAMORIS</strong><small>STUDIO</small></div><p className="eyebrow">WORKSPACE</p>
+  const visual = section === 'Image' || section === 'Video'
+  return <div className={visual ? "layout creative" : "layout"}><aside><div className="brand">✦ <strong>FLAMORIS</strong><small>STUDIO</small></div><p className="eyebrow">WORKSPACE</p>
     <nav aria-label="Creative domains">{sections.map(name => <button key={name} aria-current={section === name ? 'page' : undefined} onClick={() => setSection(name)}>{name}</button>)}</nav>
     <div className="account-footer"><span>{session.userName}</span><button onClick={() => { setLogReference(''); setSection('Logs') }}>Logs</button><button onClick={() => setSection('Account')}>Account settings</button><button onClick={async () => { signingOut.current = true; try { await api.logout(session.csrfToken); accountEpoch.current += 1; try { sessionStorage.removeItem(`flamoris.speech.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.music.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.native-music.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.video.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.voice.pending:${session.accountKey ?? session.userName ?? ''}`) } catch {} setGoogleImage(false); setForm(initialImageDraft()); setSpeechForm(initialSpeechDraft()); setSpeechExecution(null); setMusicExecution(null); setVideoExecution(null); setFrameOffer(null); setCanOfferFrame(false); setVoiceExecution(null); setExecution(null); setResultSettings(null); setDiscovery(null); setBusy(false); setError(''); window.location.hash = ''; setSession(await api.session()) } catch { signingOut.current = false; setError('Could not sign out.') } }}>Sign out</button></div></aside>
     <main><header><div><span className="eyebrow">CREATIVE CONTROL PLANE</span><h1>{section}</h1></div></header>
     {diagnosticReference && section !== 'Logs' && <div className="diagnostic-notice" role="status">Error reference: <code>{diagnosticReference}</code> <button onClick={() => { setLogReference(diagnosticReference); setSection('Logs') }}>View logs</button><button aria-label="Dismiss error reference" onClick={() => setDiagnosticReference('')}>×</button></div>}
+    <div className={visual ? 'studio-split' : undefined}>
+      {visual && <div className="agent-rail" data-expanded={chatOpen}>
+        <Assistant key={session.accountKey ?? session.userName} accountKey={session.accountKey ?? session.userName ?? ''}
+          csrf={session.csrfToken} draft={section === 'Image' && !googleImage ? form : undefined}
+          dock={{ open: chatOpen, toggle: () => setChatOpen(value => !value) }} />
+      </div>}
+      <div className={visual ? 'studio-media' : undefined}>
     <div hidden={section !== 'Intelligence'}><Intelligence key={session.userName} csrf={session.csrfToken} active={section === 'Intelligence'} /></div>
     <div hidden={section !== 'Speech'}><Speech key={session.accountKey ?? session.userName} csrf={session.csrfToken} accountKey={session.accountKey ?? session.userName ?? ''} form={speechForm} setForm={setSpeechForm} execution={speechExecution} onExecution={setSpeechExecution} authorized={() => !signingOut.current} /></div>
     <div hidden={section !== 'Music'}><NativeMusic key={'native-' + (session.accountKey ?? session.userName)} csrf={session.csrfToken} accountKey={session.accountKey ?? session.userName ?? ''} execution={musicExecution?.operation === 'music.compose' || musicExecution?.operation === 'music.native.generate' ? musicExecution : null} onExecution={setMusicExecution} authorized={() => !signingOut.current} /><LegacyMusicResult key={session.accountKey ?? session.userName} csrf={session.csrfToken} accountKey={session.accountKey ?? session.userName ?? ''} execution={musicExecution?.operation === 'music.compose' || musicExecution?.operation === 'music.native.generate' ? null : musicExecution} onExecution={setMusicExecution} authorized={() => !signingOut.current} /></div>
@@ -277,11 +286,11 @@ export default function App() {
         catch (e) { if (currentAccount(version)) { setError(e instanceof Error ? e.message : 'Generation failed.'); api.discovery().then(value => { if (currentAccount(version)) setDiscovery(value) }).catch(() => {}) } }
         finally { if (currentAccount(version)) setBusy(false) }
       }} />
-        <details><summary>プロンプトの相談</summary>
-{section === 'Image' && <Assistant key={session.accountKey ?? session.userName} accountKey={session.accountKey ?? session.userName ?? ''} csrf={session.csrfToken} draft={form} />}
-        </details></div>
+        </div>
       </div>
-    </div></div></main></div>
+    </div></div>
+      </div>
+    </div></main></div>
 }
 
 function AccountSettings({ session, onChanged }: { session: Session; onChanged: (session: Session) => void }) {

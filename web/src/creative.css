@@ -85,3 +85,57 @@
 @media(max-width:1200px){.creative>aside{flex-wrap:wrap;gap:10px}.creative>aside nav{order:3;flex-basis:100%}.creative>aside .account-footer{margin-left:auto}.creative .stage-glass{height:clamp(245px,calc(100dvh - 420px),55vh)}}
 @media(max-width:900px){.creative .workbench{grid-template-columns:minmax(0,1fr)}.creative .artboard{position:static}.creative .stage-glass{height:auto;aspect-ratio:16/10}.creative>main{padding:15px}.creative .stage-strip button{width:84px;height:54px}.creative .stage-empty svg{width:48px;margin:0}.creative .stage-empty{font-size:11px;gap:5px}.creative .stage-empty strong{font-size:14px}.creative dialog .stage-glass{aspect-ratio:auto}.creative .stage-tools strong{font-size:26px}.creative .stage-tools button{padding:7px 9px}.creative .stage-history{margin-top:4px}.creative>aside .account-footer span{display:none}.creative .stage-history small{font-size:11px}}
 .creative .frame-offer{display:block;width:100%;height:112px;object-fit:contain;background:#101014;margin-bottom:8px}
+
+/* Keep one conversation beside both visual workspaces. */
+.creative > main { max-width: 1980px; padding-inline: 1.65vw }
+.creative .studio-split { display:grid; grid-template-columns:auto minmax(0,1fr); gap:1.5vw; align-items:start }
+.creative .studio-media { min-width:0 }
+.creative .workbench { gap:1.5vw; grid-template-columns:minmax(0,1fr) clamp(350px,28vw,490px) }
+.creative .agent-rail { position:sticky; top:16px; width:clamp(258px,21vw,365px); min-width:0 }
+.creative .assistant-panel {
+  display:flex; flex-direction:column; position:static; margin:0; padding:16px;
+  background:#15151b; border:1px solid var(--line); border-radius:17px;
+  height:clamp(500px,calc(100dvh - 118px),1000px); overflow:auto;
+  font-size:14px; line-height:1.6; overflow-wrap:anywhere;
+}
+.creative .assistant-panel > * { flex-shrink:0; min-width:0 }
+.creative .assistant-panel button { background:#23232b; color:#ece9f1; border:1px solid #373740; margin:0; padding:8px 11px; font-size:13px; border-radius:9px }
+.creative .assistant-panel button:hover:not(:disabled) { background:#36333e }
+.creative .agent-title { display:flex; align-items:center; justify-content:space-between; gap:6px }
+.creative .agent-title button { display:flex; gap:9px; align-items:center; font-size:18px; font-weight:600; background:none; border:0; padding:4px }
+.creative .agent-title svg,.creative .agent-title span { color:var(--rose) }
+.creative .assistant-panel small { color:var(--muted); font-size:12px; display:block }
+.creative .agent-title small::before { content:""; display:inline-block; width:7px; height:7px; background:#aaa6ad; border-radius:50%; margin-right:6px }
+.creative .agent-title [data-ready=true]::before { background:#8ddac4 }
+.creative .agent-options { margin:10px 0 0; padding-bottom:12px; border-bottom:1px solid var(--line) }
+.creative .agent-options summary { font-size:13px; cursor:pointer; color:#c9c7d0 }
+.creative .agent-options button,.creative .agent-options label { margin-top:8px }
+.creative .agent-options select { width:100%; min-width:0; background:#101015; font-size:13px }
+.creative .assistant-panel .agent-log { flex:1 1 auto; min-height:135px; overflow-y:auto; scrollbar-width:thin; padding:16px 3px }
+.creative .agent-intro strong { font-size:17px }
+.creative .agent-intro p { margin:6px 0 16px; color:#b8b5c0 }
+.creative .agent-intro button { margin-bottom:8px }
+.creative .agent-question { margin:0 0 16px auto; background:#402530; border-radius:14px 14px 3px 14px; padding:10px 13px; white-space:pre-wrap; width:fit-content; max-width:94% }
+.creative .assistant-answer { margin-bottom:24px; line-height:1.8 }
+.creative .assistant-answer small { color:#f69cb0; margin-bottom:5px }
+.creative .agent-compose { border-top:1px solid var(--line); padding-top:12px }
+.creative .agent-compose label { margin:10px 0 6px; font-size:13px; gap:6px }
+.creative .agent-compose textarea { resize:vertical; width:100%; min-height:88px; background:#0f0f14; border-radius:12px; padding:11px; font:inherit; font-size:15px }
+.creative .agent-compose .primary { background:var(--rose); color:#220d15; border:0; float:right; padding-inline:18px; font-weight:700 }
+.creative .agent-compose .primary:hover:not(:disabled) { background:#ffafbd }
+.creative .agent-compose [role=alert] { color:#ffafbd }
+.creative .agent-rail[data-expanded=false] { width:44px }
+.creative .agent-rail[data-expanded=false] .assistant-panel { padding:5px; height:auto; border-radius:12px; align-items:center }
+.creative [data-expanded=false] .agent-title button { writing-mode:vertical-rl; font-size:15px; padding-block:6px }
+@media(max-width:1149px) {
+  .creative .studio-split { grid-template-columns:minmax(0,1fr); gap:14px }
+  .creative .agent-rail,.creative .agent-rail[data-expanded=false] { width:100%; position:static }
+  .creative [data-expanded=false] .agent-title button { writing-mode:horizontal-tb; width:100% }
+  .creative [data-expanded=false] .agent-title { width:100% }
+  .creative .agent-title span { margin-left:auto; transform:rotate(90deg) }
+  .creative .assistant-panel { height:clamp(410px,68dvh,640px) }
+  .creative > main { padding-inline:14px }
+}
+@media(max-width:900px) {
+  .creative .workbench { grid-template-columns:minmax(0,1fr); gap:16px }
+}
