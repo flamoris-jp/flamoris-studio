@@ -4,7 +4,7 @@ import { ReferencePicker } from './WorkflowImage'
 
 const rates = { '360p': 0.023, '720p': 0.070, '1080p': 0.104 }
 const modes = {
-  text: 'Prompt only', start: 'Start image', frames: 'Start and end images', references: 'Visual references',
+  text: 'テキストのみ', start: '開始画像', frames: '開始画像と終了画像', references: '参照画像',
 }
 type Mode = keyof typeof modes
 type Slot = { id?: string; ready?: boolean; working?: boolean }
@@ -78,21 +78,22 @@ export default function OmniVideo({ csrf, locked, send, onWorking, frameOffer, o
     await send({ workflowId: 'gemini-omni-1.2-flash', prompt, mode, duration: seconds,
       aspect_ratio: aspect, resolution, imageInputs, accept_google_charge: true })
   }}>
-    <h2>Gemini Omni Flash · Paid video</h2>
+    <h2>Gemini Omni Flash · 有料生成</h2>
     {frameOffer && <section aria-label="Use Image result">
+      <img className="frame-offer" alt="" src={frameOffer.hasThumbnail ? frameOffer.thumbnailUrl : frameOffer.previewUrl} />
       <strong>{frameOffer.displayName}</strong>
-      <p>Choose a frame for this draft. This step stays in Studio and does not start generation.</p>
+      <p>この画像をどこに使いますか？ 選ぶだけではGoogleへの送信や生成は始まりません。</p>
       <div className="row">
         <button type="button" disabled={locked || working} onClick={() => attach('start_image')}>
-          {slots.start_image?.id ? 'Replace start image' : 'Use as start image'}</button>
+          {slots.start_image?.id ? '開始画像を変更' : '開始画像にする'}</button>
         <button type="button" disabled={locked || working} onClick={() => attach('end_image')}>
-          {slots.end_image?.id ? 'Replace end image' : 'Use as end image'}</button>
-        <button type="button" disabled={importing} onClick={onDismissFrame}>Keep current draft</button>
+          {slots.end_image?.id ? '終了画像を変更' : '終了画像にする'}</button>
+        <button type="button" disabled={importing} onClick={onDismissFrame}>下書きをそのまま使う</button>
       </div>
       {importing && <p role="status">Preparing the selected image…</p>}
     </section>}
     <fieldset disabled={locked || Boolean(frameOffer)} onChange={() => confirm(false)}>
-      <label>Source<select value={mode} disabled={working} onChange={e => {
+      <label>素材<select value={mode} disabled={working} onChange={e => {
         const next = e.target.value as Mode
         setMode(next); report('')
         if (next === 'frames') setSeconds(Math.min(seconds, 10))
@@ -104,24 +105,23 @@ export default function OmniVideo({ csrf, locked, send, onWorking, frameOffer, o
         onAvailability={ready => update(role, { ready })}
         onChange={id => { update(role, { id, ready: false }); confirm(false) }}
         onBusy={value => { update(role, { working: value }); onWorking(value) }} />)}
-      <label>Scene, motion and sound<textarea maxLength={4000} value={prompt} onChange={e => setPrompt(e.target.value)} /></label>
+      <label>動き・カメラ・音の指示<textarea rows={4} placeholder="例　振り返る人物にゆっくり寄っていく" maxLength={4000} value={prompt} onChange={e => setPrompt(e.target.value)} /></label>
       <div className="row">
-        <label>Seconds<select value={seconds} onChange={e => setSeconds(Number(e.target.value))}>
+        <label>長さ（秒）<select value={seconds} onChange={e => setSeconds(Number(e.target.value))}>
           {Array.from({ length: mode === 'frames' ? 8 : 13 }, (_, i) => <option key={i}>{i + 3}</option>)}
         </select></label>
-        <label>Aspect ratio<select value={aspect} onChange={e => setAspect(e.target.value)}>
+        <label>縦横比<select value={aspect} onChange={e => setAspect(e.target.value)}>
           <option>16:9</option><option>9:16</option>
         </select></label>
-        <label>Resolution<select value={resolution} onChange={e => setResolution(e.target.value as keyof typeof rates)}>
+        <label>解像度<select value={resolution} onChange={e => setResolution(e.target.value as keyof typeof rates)}>
           <option>360p</option><option>720p</option><option value="1080p">1080p (upscaled)</option>
         </select></label>
       </div>
     </fieldset>
-    <p>Estimated output USD {(rates[resolution] * seconds).toFixed(3)}. Input and other charges may apply.
-      Google temporarily stores generated clips in its Files service for download. Sent requests cannot be recalled.</p>
+    <p>出力の目安は1本 USD {(rates[resolution] * seconds).toFixed(3)}。入力などの料金は別途かかる場合があります。動画はダウンロード用にGoogle Filesで一時保管されます。送信後は取り消せません。</p>
     <label><input type="checkbox" checked={confirmed} disabled={locked || working}
-      onChange={e => confirm(e.target.checked)} /> Send the prompt and selected images to Google and pay for this clip.</label>
+      onChange={e => confirm(e.target.checked)} /> 指示と選んだ画像をGoogleに送り、今回の動画生成の料金を支払うことに同意します。</label>
     {problem && <p role="alert">{problem}</p>}
-    <button className="primary" disabled={locked || working || Boolean(frameOffer)}>Generate with Google</button>
+    <button className="primary" disabled={locked || working || Boolean(frameOffer)}>Googleで生成する</button>
   </form>
 }
