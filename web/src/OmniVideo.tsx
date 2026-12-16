@@ -51,7 +51,7 @@ export default function OmniVideo({
   const [mode, setMode] = useState<Mode>('text')
   const [seconds, setSeconds] = useState(3)
   const [aspect, setAspect] = useState('16:9')
-  const [resolution, setResolution] = useState<keyof typeof rates>('720p')
+  const [resolution, setResolution] = useState<keyof typeof rates>('1080p')
   const [problem, report] = useState('')
   const [slots, setSlots] = useState<Record<string, Slot>>({})
   const studio = useStudioTools()

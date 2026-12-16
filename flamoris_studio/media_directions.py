@@ -6,7 +6,7 @@ import re
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .video import OmniSubmission
 
@@ -64,6 +64,13 @@ class Draft(Strict):
     silent: bool = Field(default=False, strict=True)
     images: list[Material] = Field(default_factory=list, max_length=4)
     clip: Material | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def default_video_resolution(cls, value):
+        if isinstance(value, dict) and value.get("kind") == "video":
+            return {"resolution": "1080p", **value}
+        return value
 
     def check(self):
         video = self.kind == "video"

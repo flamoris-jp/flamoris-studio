@@ -2,6 +2,7 @@
 import React, { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import OmniVideo from './OmniVideo'
 import Video, { videoDraft, videoPayload } from './Video'
 import { api, HTTPFailure, type Execution, type VideoWorkflow } from './api'
 
@@ -282,4 +283,19 @@ test('extension uses only a managed clip and requires the paid action',async()=>
   expect(send).not.toHaveBeenCalled()
   await act(async()=>action.click())
   expect(send.mock.calls[0][0]).toMatchObject({mode:'extend',videoInputId:HANDLE,silent:true,imageInputs:{}})
+})
+
+test('new Omni videos start at 1080p with matching output estimate and allow 720p', async () => {
+  const send = vi.fn()
+  await act(async () => root.render(<OmniVideo csrf="csrf" active={false} locked={false} send={send} onWorking={vi.fn()} />))
+  const resolution = host.querySelector('option[value="1080p"]')!.closest('select')!
+  expect(resolution.value).toBe('1080p')
+  expect(host.textContent).toContain('0.312')
+  await act(async () => {
+    resolution.value = '720p'
+    resolution.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(resolution.value).toBe('720p')
+  expect(host.textContent).toContain('0.210')
+  expect(send).not.toHaveBeenCalled()
 })

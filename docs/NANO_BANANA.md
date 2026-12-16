@@ -17,7 +17,7 @@ An independently enabled Gemini Omni Flash tab is available in Video.
 Use a prompt, a start image, two ordered frames, or up to four reference
 images from uploads or Assets. The frame instructions guide generation
 without guaranteeing exact matches. The duration range is 3–15 seconds,
-or 3–10 for start and end frames. Choose 360p, 720p, or upscaled 1080p.
+or 3–10 for start and end frames. Choose 360p, 720p, or upscaled 1080p (default).
 Google Files temporarily stores generated clips for retrieval. Postprocessing retains its own duration limits.
 Press **Googleで有料生成** to send one paid request with a fresh request ID.
 The displayed output estimate excludes inputs and other charges.
@@ -99,7 +99,7 @@ not Studio IDs. Use the shared action for Studio ownership, history and pricing.
     "clip": {"id": "<clip UUID>", "name": "Dance"},
     "prompt": "Use the movement from 【Dance】 at 【Lake】.",
     "aspect": "16:9",
-    "resolution": "720p",
+    "resolution": "1080p",
     "duration": 5,
     "silent": true
   }

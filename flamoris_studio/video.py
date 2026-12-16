@@ -40,7 +40,7 @@ class OmniSubmission(BaseModel):
     silent: bool = Field(default=False, strict=True)
     prompt: str = Field(min_length=1, max_length=4000, pattern=r"\S")
     duration: int = Field(strict=True, ge=3, le=15)
-    resolution: Literal["360p", "720p", "1080p"]
+    resolution: Literal["360p", "720p", "1080p"] = "1080p"
     aspect_ratio: Literal["16:9", "9:16"]
     imageInputs: dict[str, uuid.UUID] = Field(max_length=4)
     accept_google_charge: bool = Field(strict=True)

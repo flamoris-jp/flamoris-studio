@@ -305,3 +305,19 @@ def test_image_mask_and_layer_preview_contract():
     layers = {**value, "mode": "layers", "images": [base]}
     model, preview = Draft.model_validate(layers).compile(uuid.uuid4(), NanoRequest)
     assert model.layers and preview["output_micro_usd"] == [100800, 201600]
+
+
+def test_omni_default_resolution_and_price():
+    from flamoris_studio.app import NanoRequest
+    from flamoris_studio.media_directions import Draft
+    from flamoris_studio.video import OmniSubmission
+
+    value = {"kind": "video", "mode": "text", "prompt": "Ocean", "aspect": "16:9", "duration": 3}
+    model, preview = Draft.model_validate(value).compile(uuid.uuid4(), NanoRequest)
+    assert model.resolution == "1080p"
+    assert preview["output_micro_usd"] == [312000, 312000]
+    payload = model.model_dump(exclude={"resolution"})
+    assert OmniSubmission.model_validate(payload).resolution == "1080p"
+    for choice in ("360p", "720p"):
+        saved = Draft.model_validate({**value, "resolution": choice})
+        assert saved.compile(uuid.uuid4(), NanoRequest)[0].resolution == choice

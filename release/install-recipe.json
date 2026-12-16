@@ -3,7 +3,7 @@
   "sql_files": [],
   "recipe": {
     "application_id": "flamoris-studio",
-    "release": "1.7.3",
+    "release": "1.7.4",
     "platform": "linux/amd64",
     "compatible_from": [
       "1.0.7",
@@ -25,7 +25,8 @@
       "1.6.0",
       "1.7.0",
       "1.7.1",
-      "1.7.2"
+      "1.7.2",
+      "1.7.3"
     ],
     "dependencies": {},
     "settings": [
@@ -166,7 +167,7 @@
     },
     "application": {
       "application_id": "flamoris-studio",
-      "release": "1.7.3",
+      "release": "1.7.4",
       "directories": [
         {
           "path": "${root}/config"
