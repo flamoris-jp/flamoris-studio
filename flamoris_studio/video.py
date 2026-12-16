@@ -34,7 +34,9 @@ class OmniSubmission(BaseModel):
     model_config = ConfigDict(extra="forbid")
     requestId: uuid.UUID
     workflowId: Literal["gemini-omni-1.2-flash"]
-    mode: Literal["text", "start", "frames", "references"]
+    mode: Literal["text", "start", "frames", "references", "storyboard", "edit", "extend", "motion"]
+    videoInputId: uuid.UUID | None = None
+    silent: bool = Field(default=False, strict=True)
     prompt: str = Field(min_length=1, max_length=4000, pattern=r"\S")
     duration: int = Field(strict=True, ge=3, le=15)
     resolution: Literal["360p", "720p", "1080p"]
@@ -46,10 +48,13 @@ class OmniSubmission(BaseModel):
     def check_inputs(self):
         count = len(self.imageInputs)
         roles = {"text": [], "start": ["start_image"], "frames": ["start_image", "end_image"],
-                 "references": [f"reference_{i}" for i in range(count)]}[self.mode]
+                 "edit": [], "extend": []}.get(self.mode, [f"reference_{i}" for i in range(count)])
+        needs_video = self.mode in {"edit", "extend", "motion"}
         if (not self.accept_google_charge or set(roles) != set(self.imageInputs)
+            or needs_video != bool(self.videoInputId) or count + int(needs_video) > 4
             or (self.mode == "references" and not count)
-            or (self.mode == "frames" and self.duration > 10)):
+            or (self.mode == "storyboard" and count < 2)
+            or (self.mode in {"frames", "storyboard", "extend"} and self.duration > 10)):
             raise ValueError("Invalid Omni mode, consent, images or duration")
         self.imageInputs = {role: self.imageInputs[role] for role in roles}
         return self
@@ -88,6 +93,11 @@ def mount_video(app, view, set_status):
     @router.post("/jobs", status_code=201)
     async def submit(input: VideoSubmission | OmniSubmission, request: Request, db: Session = Depends(database), user: uuid.UUID = Depends(authenticated_user)):
         original = input.model_dump(mode="json", exclude={"requestId"})
+        if isinstance(input, OmniSubmission):
+            if not input.silent:
+                original.pop("silent")
+            if not input.videoInputId:
+                original.pop("videoInputId")
         try:
             request_digest = hashlib.sha256(json.dumps(original, sort_keys=True, allow_nan=False).encode()).hexdigest()
         except (ValueError, TypeError):
@@ -97,8 +107,23 @@ def mount_video(app, view, set_status):
             return view(cached, db)
         # Reject another account's input before any shared upstream call.
         references = {role: owned_input(db, handle, user) for role, handle in input.imageInputs.items()}
+        video_id = input.videoInputId if isinstance(input, OmniSubmission) else None
+        if video_id:
+            if video_id in input.imageInputs.values():
+                raise HTTPException(422, "Video and image must be separate inputs")
+            references["source_video"] = owned_input(db, video_id, user)
+
+        def verify(row):
+            if video_id and row.id == video_id:
+                if (os.getenv("STUDIO_VIDEO_POSTPROCESS_ENABLED", "false").lower() != "true"
+                    or row.owner_user_id != user or not usable(row) or row.mime_type != "video/mp4"
+                    or not row.size_bytes or row.size_bytes > 64 * 1024**2):
+                    raise HTTPException(409, "Source video unavailable")
+            else:
+                available_image(row, user)
+
         for row in references.values():
-            available_image(row, user)
+            verify(row)
         db.rollback()
         route = configured_route()
         discovery = await app.state.gateway.discover_video()
@@ -108,7 +133,7 @@ def mount_video(app, view, set_status):
             if discovery.get("omni") is not True:
                 raise HTTPException(409, "Gemini video unavailable")
             selected = {"id": input.workflowId, "video": {"mode": input.mode}}
-            parameters = {k: v for k, v in original.items() if k not in {"workflowId", "imageInputs"}}
+            parameters = {k: v for k, v in original.items() if k not in {"workflowId", "imageInputs", "videoInputId"}}
         else:
             selected = next((item for item in discovery.get("workflows", []) if item["id"] == input.workflowId), None)
             if (discovery.get("available") is not True or discovery.get("managedInputReady") is not True
@@ -123,7 +148,7 @@ def mount_video(app, view, set_status):
         quota_guard(db)
         for row in sorted(references.values(), key=lambda item: item.id.int):
             db.refresh(row, with_for_update=True)
-            available_image(row, user)
+            verify(row)
         snapshot = {**original, "additionalParameters": {key: value for key, value in parameters.items() if key not in references},
                     "videoMode": selected["video"]["mode"], "snapshotVersion": 4}
         execution = Execution(user_id=user, workflow=selected["id"], category="video", operation="video.generate", request_snapshot=snapshot)
@@ -152,7 +177,7 @@ def mount_video(app, view, set_status):
             access(request, db, user, route)
             for row in references.values():
                 db.refresh(row)
-                available_image(row, user)
+                verify(row)
         except (GatewayError, HTTPException):
             set_status(db, execution, "failed")
             raise

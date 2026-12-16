@@ -1,3 +1,4 @@
+import { Brush, StageTools } from './StageTools'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, imageUploadTypes, type Execution, type Asset } from './api'
 import { ResultPreview } from './Gallery'
@@ -70,6 +71,8 @@ export function MediaStage({ kind, active, execution, actions, details, children
       {actions?.(current)}
       <a href={current.downloadUrl} download>↓ 保存</a>
     </div>}
+    {active && kind==="image" && !current && !loading && <Brush/>}
+    {active && current && <StageTools key={current.id} asset={current} stage={stage}/>}
     {current && details?.(current)}
     <div aria-live="polite" className="stage-state">{children}</div>
     {outputs.filter(a => !supported(a)).map(a => <a key={a.id} href={a.downloadUrl}>{a.displayName} ↓</a>)}

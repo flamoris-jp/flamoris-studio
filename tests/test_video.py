@@ -366,3 +366,49 @@ async def test_omni_image_handoff_available_without_local_video(monkeypatch):
         "omni": True, "available": False, "managedInputReady": True, "workflows": []}
     health["managed_input_support"]["ready"] = False
     assert not (await gateway.discover_video())["managedInputReady"]
+
+
+@pytest.mark.parametrize("mode", ["motion", "edit", "extend"])
+def test_omni_owned_video_source_and_retry(clients, monkeypatch, mode):
+    monkeypatch.setenv("STUDIO_VIDEO_POSTPROCESS_ENABLED", "true")
+    a, b, gateway, factory, ca, cb, original, calls, submissions = setup(clients)
+    handle = original["imageInputs"]["start_image"]
+    body = {
+        "workflowId": "gemini-omni-1.2-flash", "requestId": str(uuid.uuid4()),
+        "prompt": "Pan", "mode": mode, "imageInputs": {}, "videoInputId": handle,
+        "aspect_ratio": "16:9", "duration": 3, "resolution": "360p",
+        "accept_google_charge": True, "silent": True,
+    }
+
+    def post(client, token, **change):
+        return client.post("/api/generation/video/jobs", json={**body, **change},
+                           headers={"X-CSRF-TOKEN": token})
+
+    assert post(b, cb).status_code == 404
+    assert post(a, ca, videoInputId=None).status_code == 422
+    assert post(a, ca).status_code == 409
+    assert not calls and not submissions
+    with factory() as db:
+        row = db.get(ManagedInput, uuid.UUID(handle))
+        row.mime_type = "video/mp4"
+        upstream = row.upstream_input_id
+        db.commit()
+    gateway.input_records[upstream].update(mime_type="video/mp4", media_kind="video")
+
+    async def discover():
+        return {"omni": True, "available": False, "managedInputReady": True, "workflows": []}
+
+    async def build(params):
+        calls.append(params)
+        return RECIPE
+
+    gateway.discover_video, gateway.build_omni = discover, build
+    result = post(a, ca)
+    assert result.status_code == 201, result.text
+    assert calls[0]["references"] == [upstream]
+    assert "videoInputId" not in calls[0] and calls[0]["silent"] is True
+    assert post(a, ca).json()["id"] == result.json()["id"]
+    assert len(submissions) == 1
+    with factory() as db:
+        assert db.scalar(select(ExecutionInput.role).where(
+            ExecutionInput.execution_id == uuid.UUID(result.json()["id"]))) == "source_video"

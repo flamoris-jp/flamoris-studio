@@ -1,3 +1,4 @@
+import { useStudioTools } from './Direction'
 import OmniVideo from './OmniVideo'
 import { useEffect, useRef, useState } from 'react'
 import { api, HTTPFailure, type Asset, type Execution, type ParameterSpec, type VideoDiscovery, type VideoInput, type OmniInput, type VideoWorkflow } from './api'
@@ -59,6 +60,7 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
   active?: boolean; frameOffer?: Asset | null; onDismissFrame?: () => void; onFrameAvailability?: (available: boolean) => void
   csrf: string; accountKey: string; execution: Execution | null; onExecution: (value: Execution | null) => void; authorized?: () => boolean
 }) {
+  const studio=useStudioTools()
   const [tab, setTab] = useState<"generate" | "omni" | "upscale" | "interpolate">("generate")
   const [discovery, setDiscovery] = useState<VideoDiscovery>({ available: false, workflows: [], managedInputReady: false })
   const [form, setForm] = useState<VideoDraft>({})
@@ -79,8 +81,8 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
   const canAccept = Boolean(discovery.omni && discovery.managedInputReady && !locked && !checking && !working)
   useEffect(() => { onFrameAvailability?.(canAccept) }, [canAccept, onFrameAvailability])
   useEffect(() => {
-    if (frameOffer && discovery.omni) setTab('omni')
-  }, [frameOffer, discovery.omni])
+    if ((frameOffer || studio?.offer?.kind==='video') && discovery.omni) setTab('omni')
+  }, [frameOffer, discovery.omni, studio?.offer])
   const missing = item?.referenceRoles?.some(role => references[role] !== true) ?? true
   if (checking) problems.push('Video service: availability is still being checked. Wait, then press Generate again.')
   else if (!discovery.available) problems.push('Video service: unavailable. Use Check again to refresh availability.')

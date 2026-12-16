@@ -49,7 +49,7 @@
 .creative .stage-strip img{width:100%;height:100%;object-fit:cover}
 .creative .artboard dialog{background:#101014;border:1px solid var(--line);border-radius:16px;width:96vw;max-width:none;max-height:96dvh;color:inherit}
 .creative .artboard dialog::backdrop{background:#050507e8}
-.creative .artboard dialog button{display:block;margin:0 0 9px auto}
+.creative .artboard dialog>button:first-child{display:block;margin:0 0 9px auto}
 .creative dialog .stage-glass{height:calc(94dvh - 90px)}
 .creative .inspector{background:#17171d;padding:clamp(16px,1.55vw,25px);border:1px solid #303039;border-radius:17px;font-size:14px;line-height:1.5}
 .creative .inspector .panel{background:none;box-shadow:none;padding:0;margin:0;border:none}
@@ -139,3 +139,17 @@
 @media(max-width:900px) {
   .creative .workbench { grid-template-columns:minmax(0,1fr); gap:16px }
 }
+.creative .material-name{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
+.creative .tag-buttons,.creative .brush-row,.creative .stage-edit{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:8px 0}
+.creative .tag-buttons button,.creative .workbench .stage-edit button{font-size:12px;padding:7px 9px}
+.creative .tag-buttons button{background:#35202c;color:#ffa0b1}
+.creative .stage-edit details{width:100%;font-size:13px}
+.creative .stage-edit summary{color:#d5d2df;cursor:pointer}
+.creative .stage-edit input,.creative .paint-dialog input{width:auto;max-width:100%}
+.creative .paint-area{position:relative;width:fit-content;max-width:100%;margin:auto}
+.creative .paint-area canvas{display:block;max-height:52vh;max-width:100%;width:auto;height:auto}
+.creative .paint-area canvas+canvas{width:100%;height:100%;position:absolute;inset:0;touch-action:none;cursor:crosshair;filter:sepia(1) saturate(6) hue-rotate(290deg);opacity:.6}
+.creative .final-direction{font:13px/1.55 system-ui;white-space:pre-wrap;overflow-wrap:anywhere;background:#101015;padding:10px}
+.creative .agent-compose button,.creative .agent-log button{margin-block:4px}
+.creative .inspector .reference-note:has(img) .reference-upload small{display:none}
+.creative .inspector .reference-note:has(img) p{font-size:12px}

@@ -262,3 +262,24 @@ test('Image results can become ordered Omni frames without automatically request
   expect(send.mock.calls[0][0]).toMatchObject({ mode: 'frames', prompt: 'Slow pan',
     imageInputs: {start_image: HANDLE, end_image: REQUEST}, accept_google_charge: true })
 })
+
+test('extension uses only a managed clip and requires the paid action',async()=>{
+  vi.mocked(api.videoDiscovery).mockResolvedValue({omni:true,available:false,workflows:[],managedInputReady:true})
+  vi.spyOn(api,'uploadVideo').mockResolvedValue({available:true,id:HANDLE,mimeType:'video/mp4',thumbnailUrl:null})
+  const send=vi.spyOn(api,'videoSubmit').mockResolvedValue(queued)
+  await show()
+  await act(async()=>button('Gemini Omni Flash').click())
+  const action=button('Googleで有料生成'),form=action.closest('form')!
+  const select=form.querySelector('select')!
+  await act(async()=>{select.value='extend';select.dispatchEvent(new Event('change',{bubbles:true}))})
+  const file=form.querySelector('input[type=file]')!
+  await act(async()=>{
+    Object.defineProperty(file,'files',{value:[new File(['fixture'],'source.mp4',{type:'video/mp4'})]})
+    file.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  await change(form.querySelector('textarea')!,'Pan')
+  await act(async()=>button('無音で保存').click())
+  expect(send).not.toHaveBeenCalled()
+  await act(async()=>action.click())
+  expect(send.mock.calls[0][0]).toMatchObject({mode:'extend',videoInputId:HANDLE,silent:true,imageInputs:{}})
+})

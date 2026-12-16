@@ -1,3 +1,4 @@
+import { AgentApply, AgentContextButton } from './Direction'
 import { useEffect, useRef, useState } from 'react'
 import { useActionFeedback } from './ActionFeedback'
 import { api, AssistantFailure, HTTPFailure, type AssistantAvailability, type AssistantAnswer } from './api'
@@ -166,11 +167,13 @@ export default function Assistant({ csrf, accountKey, draft, dock, initiallyOpen
         {turns.map(turn => <div key={turn.answer.requestHandle}>
           <div className="agent-question">{turn.question}{turn.attached && <small>画像の下書き付き</small>}</div>
           <div className="assistant-answer"><small>Agent · {turn.answer.provenance.model} · {turn.answer.provenance.provider}</small>{turn.answer.text}</div>
+          <AgentApply text={turn.answer.text}/>
         </div>)}
         {sending && <><div className="agent-question">{question}</div><p>返答を待っています…</p></>}
       </div> : <p>Text advice. Sending does not change your draft or generate media.</p>}
       <div className="agent-compose">
       {dock && <small>相談だけで生成や下書きの変更は行いません。</small>}
+      {dock && !draft && <AgentContextButton disabled={sending||uncertain} append={s=>setQuestion(old=>old+'\n'+s)} />}
       {draft && <><label className="assistant-attach"><input type="checkbox" checked={attach} disabled={sending || uncertain} onChange={event => setAttach(event.target.checked)} />{dock ? 'ローカル画像の下書きを添付' : 'Attach current Image draft'}</label>
         {attach && <p>{dock ? 'プロンプト、画像サイズ、ステップ数、ガイダンス、ノイズ除去、指定したシード値がAgentの会話に含まれます。' : 'Includes prompts, size, steps, guidance, denoise and an explicit seed. The attached snapshot becomes Agent conversation content.'}</p>}
         {attach && !capturedDraft && <p role="alert">Complete valid Image settings before attaching the draft.</p>}</>}

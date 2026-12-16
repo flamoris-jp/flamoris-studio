@@ -91,3 +91,14 @@ test('A different account cannot submit the previous Nano draft', async () => {
   await act(async () => generate().click())
   expect(submit).not.toHaveBeenCalled()
 })
+
+test('layer mode sends one image and requires a paid button click',async()=>{
+  await prepare()
+  const layer=[...host.querySelectorAll('button')].find(b=>b.textContent==='自動レイヤー分解')!
+  await act(async()=>layer.click())
+  expect(submit).not.toHaveBeenCalled()
+  await act(async()=>generate().click())
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    layers:true, transparent:false,references:[input.id],prompt:expect.stringContaining('3 to 6')
+  }))
+})

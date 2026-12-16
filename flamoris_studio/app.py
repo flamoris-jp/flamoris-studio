@@ -95,10 +95,16 @@ class NanoRequest(BaseModel):
     aspect_ratio: Literal["1:1", "16:9", "9:16", "4:3", "3:4"]
     transparent: bool = Field(strict=True)
     references: list[uuid.UUID] = Field(max_length=4)
+    layers: bool = Field(default=False, strict=True)
+    mask_edit: bool = Field(default=False, strict=True)
     accept_google_charge: bool = Field(strict=True)
 
     @model_validator(mode="after")
     def require_confirmation(self):
+        if self.layers and (self.mask_edit or self.transparent or len(self.references) != 1):
+            raise ValueError("Layer decomposition requires one unmasked image")
+        if self.mask_edit and len(self.references) != 2:
+            raise ValueError("Provide a base image and mask")
         if not self.accept_google_charge:
             raise ValueError("Confirm external generation")
         return self
@@ -666,6 +672,10 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
             raise HTTPException(409, "Nano Banana is disabled")
         image_access(request, db, user_id, route)
         values = input.model_dump(mode="json")
+        if not input.layers:
+            values.pop("layers")
+        if not input.mask_edit:
+            values.pop("mask_edit")
         parameters = {k: v for k, v in values.items() if k not in {"references", "workflowId"}}
         return await dispatch_image(request, db, user_id, route, {"id": input.workflowId},
                                     values, parameters, rows, nano=True)
