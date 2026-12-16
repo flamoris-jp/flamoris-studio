@@ -350,3 +350,36 @@ test('ready Assistant explains an empty question without sending', async () => {
   expect(host.querySelector('[aria-label="Action needs attention"]')?.textContent).toContain('Question: enter a question')
   expect(ask).not.toHaveBeenCalled()
 })
+
+test('the media dock keeps turns and unsent text across workspaces without carrying Image attachments into Video', async () => {
+  vi.spyOn(api, 'assistantAvailability').mockImplementation(async () => ready())
+  vi.spyOn(api, 'assistantModels').mockResolvedValue({ models: [] })
+  let count = 0
+  const ask = vi.spyOn(api, 'assistantAsk').mockImplementation(async () => ({
+    requestHandle: 'turn-' + ++count, sessionKey: 'studio-session',
+    text: 'advice ' + count, provenance: { model: 'local', provider: 'approved' },
+  }))
+  const render = async (image: boolean, open = true) => {
+    await act(async () => root.render(<Assistant accountKey={accountKey} csrf="csrf"
+      dock={{open, toggle: vi.fn()}} draft={image ? draft() : undefined} />))
+  }
+  await render(true)
+  await type('first question')
+  await click('送信 ↑')
+  expect(ask.mock.calls[0][0]).not.toHaveProperty('draft')
+  await act(async () => host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+  await type('second question')
+  await render(false, false)
+  expect(host.querySelector('[role=log]')).toBeNull()
+  await render(false)
+  expect(host.querySelector('textarea')!.value).toBe('second question')
+  await click('送信 ↑')
+  expect(ask.mock.calls[1][0]).toMatchObject({ previousHandle: 'turn-1', text: 'second question' })
+  expect(ask.mock.calls[1][0]).not.toHaveProperty('draft')
+  await render(true)
+  expect(host.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(false)
+  expect(host.querySelector('[role=log]')!.textContent).toContain('advice 1')
+  expect(host.querySelector('[role=log]')!.textContent).toContain('advice 2')
+  await click('新しい会話')
+  expect(host.querySelector('[role=log]')!.textContent).not.toContain('advice')
+})

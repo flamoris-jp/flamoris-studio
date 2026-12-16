@@ -145,7 +145,7 @@ export function workflowPayload(form: ImageDraft, item: Workflow, report?: (mess
 export function WorkflowPicker({ discovery, form, setForm, disabled = false }: { discovery: Discovery; form: ImageDraft; setForm: React.Dispatch<React.SetStateAction<ImageDraft>>; disabled?: boolean }) {
   const selected = discovery.workflows?.find(item => item.id === form.workflowId)
   const stale = selected && (form.definitionVersion !== selected.definitionVersion || form.definitionDigest !== selected.definitionDigest)
-  return <><label>Image template<select disabled={disabled} value={stale ? '__stale' : form.workflowId ?? ''} onChange={event => {
+  return <><label>生成テンプレート<select disabled={disabled} value={stale ? '__stale' : form.workflowId ?? ''} onChange={event => {
     const item = discovery.workflows?.find(x => x.id === event.target.value)
     const defaults: Record<string, string> = {}
     if (item?.kind === 'registered-comfy') for (const role of ['width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'denoise']) {
@@ -224,13 +224,13 @@ export function ReferencePicker({ enabled, inputId, csrf, onChange, onBusy, labe
     <p>{help ?? "These image templates do not use a reference image. Saved images remain available."}</p>
     <div className="reference-upload" role="group" aria-label="Upload reference image" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void upload(Array.from(event.dataTransfer.files)) }}>
       <input ref={picker} type="file" aria-label="Reference image file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hidden disabled={busy || disabled} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files) }} />
-      <button type="button" disabled={busy || disabled} onClick={() => picker.current?.click()}>{inputId ? 'Replace with upload' : 'Upload image'}</button>
-      <small>Or drop one PNG, JPEG or WebP here (up to 8 MiB). Reference images are private and expire after 24 hours.</small>
+      <button type="button" disabled={busy || disabled} onClick={() => picker.current?.click()}>{inputId ? '画像を差し替え' : '画像をアップロード'}</button>
+      <small>ここに画像をドロップできます。PNG・JPEG・WebP、最大8 MiB。参照画像は非公開で、24時間後に期限が切れます。</small>
     </div>
     {busy && <p role="status">Preparing reference…</p>}
     {input && <div>{input.thumbnailUrl && !missingPreview ? <img width="128" src={input.thumbnailUrl} alt="Reference image" onError={() => setMissingPreview(true)} /> : <span>Preview unavailable</span>}{!input.available && <p>Reference expired or revoked. Upload or choose another image.</p>}</div>}
     {inputId && <button type="button" disabled={busy || disabled} onClick={() => { onChange(undefined); setError('') }}>Remove reference</button>}
-    <button type="button" disabled={!enabled || busy || disabled} onClick={() => load()}>{inputId ? 'Replace from Assets' : 'Choose from Assets'}</button>
+    <button type="button" disabled={!enabled || busy || disabled} onClick={() => load()}>{inputId ? 'Assetsから差し替え' : 'Assetsから選ぶ'}</button>
     {open && <div role="dialog" aria-label="Choose reference Asset">{assets.length ? assets.map(asset => <button type="button" key={asset.id} disabled={busy || disabled} onClick={() => attach(asset)}>{asset.displayName}</button>) : <p>No eligible images. Generate an image first.</p>}{nextOffset !== null && <button type="button" disabled={busy || disabled} onClick={() => load(nextOffset)}>More Assets</button>}<button type="button" onClick={() => setOpen(false)}>Close picker</button></div>}
     {error && <p role="alert">{error}</p>}
   </div>

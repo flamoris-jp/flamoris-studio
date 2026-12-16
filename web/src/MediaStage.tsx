@@ -1,0 +1,100 @@
+import { Brush, StageTools } from './StageTools'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { api, imageUploadTypes, type Execution, type Asset } from './api'
+import { ResultPreview } from './Gallery'
+import './creative.css'
+
+export function MediaStage({ kind, active, execution, actions, details, children }: {
+  kind: 'image' | 'video'; active: boolean; execution: Execution | null
+  details?: (asset: Asset) => ReactNode
+  actions?: (asset: Asset) => ReactNode; children?: ReactNode
+}) {
+  const [recent, setRecent] = useState<Asset[]>([])
+  const [picked, pick] = useState<{id: string; result?: string}>()
+  const [compare, setCompare] = useState<string>()
+  const [error, setError] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [refresh, reload] = useState(0)
+  const [expanded, setExpanded] = useState(false)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const result = execution?.state === 'completed' ? execution.id : undefined
+  useEffect(() => {
+    if (!active) return
+    let live = true
+    setLoading(true); setError(false)
+    api.assets(0, kind).then(page => { if (live) setRecent(page.items) })
+      .catch(() => { if (live) setError(true) })
+      .finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [active, kind, result, refresh])
+  const outputs = result ? execution!.assets : []
+  const supported = (a: Asset) => a.mediaKind === kind && (kind === 'video' ? a.mimeType === 'video/mp4' : imageUploadTypes.includes(a.mimeType))
+  const items = [...outputs, ...recent].filter((a,i,list) => supported(a) && list.findIndex(b => b.id === a.id) === i)
+  const current = items.find(a => picked?.result === result && a.id === picked?.id) ?? items[0]
+  useEffect(() => setCompare(undefined), [result])
+  const other = items.find(a => a.id === compare && a.id !== current?.id)
+  useEffect(() => {
+    if (!active && dialog.current?.open) dialog.current.close()
+    stage.current?.querySelectorAll('video').forEach(video => { if (!active && !video.paused) video.pause() })
+  }, [active, current?.id, other?.id])
+  const preview = (a: Asset) => <div className="media-cell" key={a.id}>
+    <ResultPreview item={a.hasThumbnail && kind === 'image' ? {...a, hasThumbnail: false} : a} />
+    {other && <span>{a === other ? 'A' : 'B'}</span>}
+  </div>
+  const title = kind === 'image' ? 'Image' : 'Video'
+  return <section className="artboard" aria-label={title + ' preview'}>
+    <div className="stage-tools"><strong>{title} <i>Studio</i></strong>
+      {kind === 'image' && items.length > 1 && <button type="button" aria-pressed={!!other} onClick={() => {
+        if (other) setCompare(undefined)
+        else { setCompare(current.id); pick({id: items.find(a => a.id !== current.id)!.id, result}) }
+      }}>{other ? '比較を終了' : '比較'}</button>}
+      <button type="button" disabled={!current} onClick={() => {
+        stage.current?.querySelectorAll('video').forEach(v => { if (!v.paused) v.pause() })
+        setExpanded(true)
+        dialog.current?.showModal()
+      }}>⛶ 拡大</button>
+    </div>
+    <div className="stage-glass" ref={stage}>
+      {active && current ? <>{other && preview(other)}{preview(current)}</> : <div className="stage-empty">
+        <svg viewBox="0 0 96 72" width="88" fill="none" stroke="currentColor" strokeWidth="1.6">
+          <rect x="9" y="9" width="78" height="54" rx="7"/>
+          {kind === 'video' ? <path d="M40 23L60 36 40 49Z"/> : <><circle cx="61" cy="25" r="6"/><path d="M10 53l21-22 23 22 13-12 19 16"/></>}
+        </svg>
+        <strong>{loading ? '読み込み中…' : 'ここに' + (kind === 'image' ? '画像' : '動画') + 'が表示されます'}</strong>
+        {!loading && <span>生成方法を選び、作りたい内容を入力してください</span>}
+      </div>}
+    </div>
+    {current && <div className="stage-info">
+      <div><b title={current.displayName}>{current.displayName}</b>
+        <small>{current.width && current.height ? current.width + ' × ' + current.height + '  ·  ' : ''}{current.mimeType.split('/')[1].toUpperCase()}</small></div>
+      {actions?.(current)}
+      <a href={current.downloadUrl} download>↓ 保存</a>
+    </div>}
+    {active && kind==="image" && !current && !loading && <Brush/>}
+    {active && current && <StageTools key={current.id} asset={current} stage={stage}/>}
+    {current && details?.(current)}
+    <div aria-live="polite" className="stage-state">{children}</div>
+    {outputs.filter(a => !supported(a)).map(a => <a key={a.id} href={a.downloadUrl}>{a.displayName} ↓</a>)}
+    <div className="stage-history"><b>最近の作品</b><small>{other ? '比較する B を選択' : 'プレビューを切り替え'}</small>
+      <button type="button" aria-label="最近の作品を更新" disabled={loading} onClick={() => reload(v=>v+1)}>↻</button>
+    </div>
+    {error && <p role="alert">履歴を読み込めませんでした。更新ボタンで再度お試しください。</p>}
+    <div className="stage-strip">
+      {items.map((item,i) => <button key={item.id} type="button" title={item.displayName} aria-label={item.displayName}
+        aria-pressed={current.id === item.id} disabled={item.id === other?.id}
+        onClick={() => pick({id:item.id,result})}>
+        {item.hasThumbnail || kind === 'image' ? <img loading="lazy" alt="" src={item.hasThumbnail ? item.thumbnailUrl : item.previewUrl}/> : <span>▷ {i+1}</span>}
+        {other && (item.id === other.id || current.id === item.id) && <em>{item.id === other.id ? 'A' : 'B'}</em>}
+      </button>)}
+      {!loading && !items.length && !error && <small>作品を生成すると、ここから見返せます。</small>}
+    </div>
+    <dialog ref={dialog} aria-label="拡大プレビュー" onClose={() => {
+      setExpanded(false)
+      dialog.current?.querySelectorAll('video').forEach(v => { if (!v.paused) v.pause() })
+    }}>
+      <button type="button" onClick={() => dialog.current?.close()}>× 閉じる</button>
+      <div className="stage-glass">{expanded && active && current && <>{other && preview(other)}{preview(current)}</>}</div>
+    </dialog>
+  </section>
+}

@@ -14,6 +14,7 @@ const asset: Asset = { id: 'asset', executionId: '00000000-0000-4000-8000-000000
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   window.location.hash = `execution/${asset.executionId}`
+  vi.spyOn(api, 'assets').mockResolvedValue({ items: [], nextOffset: null })
   vi.spyOn(api, 'session').mockResolvedValue({ authenticated: true, userName: 'owner@example.test',
     csrfToken: 'csrf', allowRegistration: false })
   vi.spyOn(api, 'discovery').mockResolvedValue({ available: false, templates: [], checkpoints: [], loras: [] })
@@ -34,8 +35,8 @@ test('saved Video executions reopen the dedicated editor without resubmission', 
   const send = vi.spyOn(api, 'videoSubmit')
   await act(async () => root.render(<App />))
   expect(host.querySelector('header h1')!.textContent).toBe('Video')
-  const panel = host.querySelector('video')!.closest('section')!
-  expect(panel.textContent).toContain('Video result')
+  const panel = host.querySelector('video')!.closest<HTMLElement>('.workbench')!
+  expect(panel.querySelector('[aria-label="Video preview"]')?.textContent).toContain('video.mp4')
   expect(panel.parentElement!.hidden).toBe(false)
   await act(async () => [...host.querySelectorAll('nav button')].find(button => button.textContent === 'Image')!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
   expect(panel.parentElement!.hidden).toBe(true)
@@ -68,10 +69,10 @@ test('late Use settings cannot refill the draft after Clear inputs', async () =>
   vi.spyOn(api, 'asset').mockImplementation(() => new Promise(value => { resolve = value }))
   await act(async () => root.render(<App />))
   const click = async (name: string) => { await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === name)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))) }
-  await click('Use settings ↗')
+  await click('設定を再利用')
   await click('Clear inputs')
   await act(async () => resolve({ ...asset, state: 'completed', submittedAt: '', settings: { positivePrompt: 'old prompt', width: 768 } }))
-  expect((host.querySelector('.image-workspace textarea') as HTMLTextAreaElement).value).toBe('')
+  expect((host.querySelector('form[aria-label="Local image"] textarea') as HTMLTextAreaElement).value).toBe('')
   expect(window.location.hash).toBe(`#execution/${asset.executionId}`)
   expect(host.textContent).toContain(asset.displayName)
 })
@@ -85,7 +86,7 @@ test('offline image service still allows reference upload and recheck preserves 
   await act(async () => root.render(<App />))
   const fileInput = host.querySelector<HTMLInputElement>('input[aria-label="Reference image file"]')!
   expect(fileInput).not.toBeNull()
-  const prompt = [...host.querySelectorAll('textarea')].find(input => input.closest('label')?.textContent?.startsWith('Positive prompt'))!
+  const prompt = [...host.querySelectorAll('textarea')].find(input => input.closest('label')?.textContent?.startsWith('描きたいもの'))!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'keep my reference draft')
     prompt.dispatchEvent(new Event('input', { bubbles: true }))
@@ -114,15 +115,15 @@ test.each(['external', 'studio'] as const)('owned %s execution hash preserves co
   await act(async () => root.render(<App />))
   expect(host.querySelector('a[href="/download"]')).not.toBeNull()
   const controls = [...host.querySelectorAll('button')].map(button => button.textContent)
-  expect(controls.includes('View settings')).toBe(origin === 'studio')
-  expect(controls.includes('Use settings ↗')).toBe(origin === 'studio')
+  expect(controls.includes('設定を見る')).toBe(origin === 'studio')
+  expect(controls.includes('設定を再利用')).toBe(origin === 'studio')
 })
 
 test('an empty server snapshot does not restore settings or clear the owned execution hash', async () => {
   vi.spyOn(api, 'result').mockResolvedValue({ id: asset.executionId, state: 'completed', submittedAt: '', assets: [asset] })
   vi.spyOn(api, 'asset').mockResolvedValue({ ...asset, state: 'completed', submittedAt: '', settings: {} })
   await act(async () => root.render(<App />))
-  const restore = [...host.querySelectorAll('button')].find(button => button.textContent === 'Use settings ↗')!
+  const restore = [...host.querySelectorAll('button')].find(button => button.textContent === '設定を再利用')!
   await act(async () => restore.dispatchEvent(new MouseEvent('click', { bubbles: true })))
   expect(window.location.hash).toBe(`#execution/${asset.executionId}`)
   expect(host.textContent).toContain('Saved Image settings are unavailable.')
@@ -191,7 +192,7 @@ test('uncertain Speech keeps its own handle and UUID when Image generation repla
   })
   await act(async () => speak.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
   await nav('Image')
-  const image = host.querySelector('.image-workspace textarea')!
+  const image = host.querySelector('form[aria-label="Local image"] textarea')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(image, 'an image')
     image.dispatchEvent(new Event('input', { bubbles: true }))
@@ -229,7 +230,7 @@ test('late Image submit cannot restore the previous account execution or hash', 
   let resolve!: (value: import('./api').Execution) => void
   vi.spyOn(api, 'submit').mockImplementation(() => new Promise(value => { resolve = value }))
   await act(async () => root.render(<App />))
-  const prompt = host.querySelector('.image-workspace textarea')!
+  const prompt = host.querySelector('form[aria-label="Local image"] textarea')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'previous private prompt')
     prompt.dispatchEvent(new Event('input', { bubbles: true }))
@@ -239,10 +240,10 @@ test('late Image submit cannot restore the previous account execution or hash', 
   await act(async () => resolve({ id: asset.executionId, state: 'completed', submittedAt: '', assets: [{ ...asset, displayName: 'previous-private.png' }] }))
   expect(window.location.hash).toBe('')
   expect(host.textContent).not.toContain('previous-private.png')
-  expect((host.querySelector('.image-workspace textarea') as HTMLTextAreaElement).value).toBe('')
+  expect((host.querySelector('form[aria-label="Local image"] textarea') as HTMLTextAreaElement).value).toBe('')
 })
 
-test.each(['View settings', 'Use settings ↗'])('late %s cannot reveal the previous account prompt', async action => {
+test.each(['設定を見る', '設定を再利用'])('late %s cannot reveal the previous account prompt', async action => {
   vi.spyOn(api, 'result').mockResolvedValue({ id: asset.executionId, state: 'completed', submittedAt: '', assets: [asset] })
   let resolve!: (value: import('./api').AssetDetail) => void
   vi.spyOn(api, 'asset').mockImplementation(() => new Promise(value => { resolve = value }))

@@ -1,8 +1,10 @@
+import { StudioContext, type Direction, type Transfer } from './Direction'
 import NanoBanana from './NanoBanana'
 import { useEffect, useRef, useState } from 'react'
 import { api, imageUploadLimit, imageUploadTypes, type Asset, type Session, type Discovery, type Execution, type ImageSettings, type ImageStyle, type ImagePreferences, type Workflow } from './api'
 import Logs from './Logs'
-import Gallery, { ResultPreview } from './Gallery'
+import { MediaStage } from './MediaStage'
+import Gallery from './Gallery'
 import { WorkflowPicker, ReferencePicker, referenceFields, workflowPayload, roleSpec, legalSeed, DeclaredFields } from './WorkflowImage'
 import Assistant from './Assistant'
 import Intelligence from './Intelligence'
@@ -12,7 +14,7 @@ import Video from './Video'
 import Voice from './Voice'
 import Speech, { initialSpeechDraft, type SpeechDraft } from './Speech'
 
-const sections = ['Image', 'Assistant', 'Intelligence', 'Video', 'Music', 'Speech', 'Voice Conversion', 'Assets'] as const
+const sections = ['Image', 'Video', 'Assistant', 'Intelligence', 'Music', 'Speech', 'Voice Conversion', 'Assets'] as const
 type ImageForm = ImageSettings & { sampler: string; scheduler: string; denoise: number; loras: NonNullable<ImageSettings['loras']> }
 type OptionalWorkflowFields = 'steps' | 'cfg' | 'sampler' | 'scheduler' | 'denoise'
 export type DeclaredImageSubmission = { workflowId: string; workflowKind: string; definitionVersion: number; definitionDigest: string; additionalParameters: Record<string, unknown>; imageInputs: Record<string, string> }
@@ -77,11 +79,15 @@ export function imagePayload(form: ImageDraft, report?: (message: string) => voi
 }
 
 export default function App() {
+  const director=useRef<Direction|null>(null)
+  const [offer,setOffer]=useState<Transfer|null>(null)
   const [session, setSession] = useState<Session | null>(null)
+  const [googleImage, setGoogleImage] = useState(false)
+  const [chatOpen, setChatOpen] = useState(() => !window.matchMedia?.('(max-width: 1149px)').matches)
   const [section, setSection] = useState<string>('Image')
   const [discovery, setDiscovery] = useState<Discovery | null>(null)
   const [execution, setExecution] = useState<Execution | null>(null)
-  const [resultSettings, setResultSettings] = useState<Partial<ImageSettings> | null>(null)
+  const [resultSettings, setResultSettings] = useState<{id: string; settings: Partial<ImageSettings>} | null>(null)
   const [error, setError] = useState('')
   const [diagnosticReference, setDiagnosticReference] = useState('')
   const [logReference, setLogReference] = useState('')
@@ -167,6 +173,7 @@ export default function App() {
   }, [preferencesReady, session?.authenticated, session?.userName, session?.csrfToken, form.width, form.height, form.steps, form.cfg])
   const useSettings = (settings: Partial<ImageSettings>) => {
     if (!Object.keys(settings).length) { setError('Saved Image settings are unavailable.'); return }
+    setGoogleImage(false)
     setForm(old => restoreImageDraft(old, settings)); setSection('Image'); window.location.hash = ''
   }
   useEffect(() => {
@@ -210,11 +217,28 @@ export default function App() {
   }, [execution?.id, execution?.state, session?.authenticated, session?.accountKey ?? session?.userName])
   if (!session) return <div className="center"><h1>FLAMORIS Studio</h1><p>{error || 'Connecting…'}</p></div>
   if (!session.authenticated) return <Account allowRegistration={session.allowRegistration} onReady={setSession} />
-  return <div className="layout"><aside><div className="brand">✦ <strong>FLAMORIS</strong><small>STUDIO</small></div><p className="eyebrow">WORKSPACE</p>
+  const visual = section === 'Image' || section === 'Video'
+  return <div className={visual ? "layout creative" : "layout"}><aside><div className="brand">✦ <strong>FLAMORIS</strong><small>STUDIO</small></div><p className="eyebrow">WORKSPACE</p>
     <nav aria-label="Creative domains">{sections.map(name => <button key={name} aria-current={section === name ? 'page' : undefined} onClick={() => setSection(name)}>{name}</button>)}</nav>
-    <div className="account-footer"><span>{session.userName}</span><button onClick={() => { setLogReference(''); setSection('Logs') }}>Logs</button><button onClick={() => setSection('Account')}>Account settings</button><button onClick={async () => { signingOut.current = true; try { await api.logout(session.csrfToken); accountEpoch.current += 1; try { sessionStorage.removeItem(`flamoris.speech.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.music.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.native-music.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.video.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.voice.pending:${session.accountKey ?? session.userName ?? ''}`) } catch {} setForm(initialImageDraft()); setSpeechForm(initialSpeechDraft()); setSpeechExecution(null); setMusicExecution(null); setVideoExecution(null); setFrameOffer(null); setCanOfferFrame(false); setVoiceExecution(null); setExecution(null); setResultSettings(null); setDiscovery(null); setBusy(false); setError(''); window.location.hash = ''; setSession(await api.session()) } catch { signingOut.current = false; setError('Could not sign out.') } }}>Sign out</button></div></aside>
+    <div className="account-footer"><span>{session.userName}</span><button onClick={() => { setLogReference(''); setSection('Logs') }}>Logs</button><button onClick={() => setSection('Account')}>Account settings</button><button onClick={async () => { signingOut.current = true; try { await api.logout(session.csrfToken); accountEpoch.current += 1; try { sessionStorage.removeItem(`flamoris.speech.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.music.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.native-music.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.video.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.voice.pending:${session.accountKey ?? session.userName ?? ''}`) } catch {} setGoogleImage(false); setForm(initialImageDraft()); setSpeechForm(initialSpeechDraft()); setSpeechExecution(null); setMusicExecution(null); setVideoExecution(null); setFrameOffer(null); setOffer(null); setCanOfferFrame(false); setVoiceExecution(null); setExecution(null); setResultSettings(null); setDiscovery(null); setBusy(false); setError(''); window.location.hash = ''; setSession(await api.session()) } catch { signingOut.current = false; setError('Could not sign out.') } }}>Sign out</button></div></aside>
     <main><header><div><span className="eyebrow">CREATIVE CONTROL PLANE</span><h1>{section}</h1></div></header>
     {diagnosticReference && section !== 'Logs' && <div className="diagnostic-notice" role="status">Error reference: <code>{diagnosticReference}</code> <button onClick={() => { setLogReference(diagnosticReference); setSection('Logs') }}>View logs</button><button aria-label="Dismiss error reference" onClick={() => setDiagnosticReference('')}>×</button></div>}
+    <StudioContext.Provider value={{current:director,account:session.accountKey??session.userName??'',offer,
+      nano:!!discovery?.nanoBanana&&!busy,video:canOfferFrame,transfer:value=>{
+        if(signingOut.current)return
+        setOffer(value)
+        if(!value)return
+        setFrameOffer(null)
+        if(value.kind==='image'){setGoogleImage(true);setSection('Image')}
+        else setSection('Video')
+      }}}>
+    <div className={visual ? 'studio-split' : undefined}>
+      {visual && <div className="agent-rail" data-expanded={chatOpen}>
+        <Assistant key={session.accountKey ?? session.userName} accountKey={session.accountKey ?? session.userName ?? ''}
+          csrf={session.csrfToken} draft={section === 'Image' && !googleImage ? form : undefined}
+          dock={{ open: chatOpen, toggle: () => setChatOpen(value => !value) }} />
+      </div>}
+    <div className={visual ? 'studio-media' : undefined}>
     <div hidden={section !== 'Intelligence'}><Intelligence key={session.userName} csrf={session.csrfToken} active={section === 'Intelligence'} /></div>
     <div hidden={section !== 'Speech'}><Speech key={session.accountKey ?? session.userName} csrf={session.csrfToken} accountKey={session.accountKey ?? session.userName ?? ''} form={speechForm} setForm={setSpeechForm} execution={speechExecution} onExecution={setSpeechExecution} authorized={() => !signingOut.current} /></div>
     <div hidden={section !== 'Music'}><NativeMusic key={'native-' + (session.accountKey ?? session.userName)} csrf={session.csrfToken} accountKey={session.accountKey ?? session.userName ?? ''} execution={musicExecution?.operation === 'music.compose' || musicExecution?.operation === 'music.native.generate' ? musicExecution : null} onExecution={setMusicExecution} authorized={() => !signingOut.current} /><LegacyMusicResult key={session.accountKey ?? session.userName} csrf={session.csrfToken} accountKey={session.accountKey ?? session.userName ?? ''} execution={musicExecution?.operation === 'music.compose' || musicExecution?.operation === 'music.native.generate' ? null : musicExecution} onExecution={setMusicExecution} authorized={() => !signingOut.current} /></div>
@@ -223,10 +247,33 @@ export default function App() {
       execution={videoExecution} onExecution={setVideoExecution} authorized={() => !signingOut.current} /></div>
     <div hidden={section !== 'Voice Conversion'}><Voice key={session.accountKey ?? session.userName} csrf={session.csrfToken} accountKey={session.accountKey ?? session.userName ?? ''} execution={voiceExecution} onExecution={setVoiceExecution} authorized={() => !signingOut.current} /></div>
     {section === 'Voice Conversion' || section === 'Intelligence' || section === 'Speech' || section === 'Music' || section === 'Video' ? null : section === 'Logs' ? <Logs key={session.accountKey ?? session.userName} initialRequestId={logReference} /> : section === 'Account' ? <AccountSettings session={session} onChanged={setSession} /> : section === 'Assets' ? <Gallery csrf={session.csrfToken} onUseSettings={useSettings} /> : section === 'Assistant' ? <Assistant key={session.accountKey ?? session.userName} accountKey={session.accountKey ?? session.userName ?? ''} csrf={session.csrfToken} initiallyOpen /> : null}
-    <div hidden={section !== 'Image'}><div className="image-workspace"><div><p>Turn a prompt into something you can keep.</p>
+    <div hidden={section !== 'Image'}><div className="workbench">
+      <MediaStage key={session.accountKey ?? session.userName} kind="image" active={section === 'Image'} execution={execution}
+        details={asset => resultSettings?.id === asset.id && <div className="job-status"><button onClick={() => setResultSettings(null)}>設定を閉じる</button><dl className="settings-list">{Object.entries(resultSettings.settings).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{Array.isArray(value) ? value.map((lora, index) => `${index + 1}. ${lora.name} (model ${lora.strengthModel}, CLIP ${lora.strengthClip})`).join('\n') || 'None' : value && typeof value === "object" ? JSON.stringify(value, null, 2) : String(value)}</dd></div>)}</dl></div>}
+        actions={asset => <>
+            {canOfferFrame && asset.mediaKind === 'image' && imageUploadTypes.includes(asset.mimeType) &&
+              (asset.sizeBytes === null || asset.sizeBytes <= imageUploadLimit) &&
+              <button type="button" onClick={() => {
+                if (signingOut.current) return
+                setOffer(null); setFrameOffer(asset); setSection('Video')
+              }}>動画に使う ↗</button>}
+            {asset.origin !== 'external' && asset.mediaKind === 'image' && ['image/png','image/jpeg','image/webp'].includes(asset.mimeType) && <><button onClick={async () => { const version = accountEpoch.current; try { const detail = await api.asset(asset.id); if (!currentAccount(version)) return; if (!Object.keys(detail.settings).length) { setError('Saved Image settings are unavailable.'); return } setResultSettings({id: asset.id, settings: detail.settings}) } catch { if (currentAccount(version)) setError('Could not load settings.') } }}>設定を見る</button><button onClick={async () => { const version = accountEpoch.current, draftVersion = imageDraftEpoch.current; try { const detail = await api.asset(asset.id); if (currentAccount(version) && draftVersion === imageDraftEpoch.current) useSettings(detail.settings) } catch { if (currentAccount(version)) setError('Could not restore settings.') } }}>設定を再利用</button></>}
+        </>}>
+      {execution && execution.category !== 'speech' && <section className="job-status"><div className="row"><div><strong>生成状況</strong></div><span className="badge">{execution.state.replace('_', ' ')}</span></div>
+        {['queued', 'running', 'submitting', 'cancel_requested'].includes(execution.state) && <button onClick={async () => { const version = accountEpoch.current; try { const value = await api.cancel(execution.id, session.csrfToken); if (currentAccount(version)) setExecution(value) } catch (e) { if (currentAccount(version)) setError(e instanceof Error ? e.message : 'Cancellation failed.') } }}>Request cancellation</button>}
+        {execution.state === 'submission_unknown' && <p>Submission could not be confirmed. No automatic retry was made.</p>}
+        {execution.state === 'completed' && !execution.assets.length && <p>No files were returned.</p>}
+      </section>}
+      </MediaStage>
+      <div className="inspector">
+        <h2>画像をつくる</h2>
+        <div className="methods" aria-label="画像の生成方法">
+          <button type="button" disabled={busy} aria-pressed={!googleImage} onClick={() => setGoogleImage(false)}>ローカル</button>
+          {discovery?.nanoBanana && <button type="button" disabled={busy} aria-pressed={googleImage} onClick={() => setGoogleImage(true)}>Nano Banana 3 · 有料</button>}
+        </div>
       {preferencesError && <p role="alert" className="error">{preferencesError}</p>}
-      {!discovery?.available && <section className="panel"><h2>{discovery?.nanoBanana ? 'Local generation unavailable' : 'Image generation unavailable'}</h2><p>You can prepare a reference below. Generation requires an available image service.</p><button onClick={() => { const version = accountEpoch.current; api.discovery().then(value => { if (currentAccount(version)) setDiscovery(value) }).catch(() => { if (currentAccount(version)) setError('Service unavailable.') }) }}>Check again</button></section>}
-      {discovery?.nanoBanana && <NanoBanana active={section === 'Image'} key={session.accountKey ?? session.userName}
+      {error && <p role="alert" className="error">{error}</p>}
+      {discovery?.nanoBanana && <NanoBanana active={section === 'Image' && googleImage} key={session.accountKey ?? session.userName}
         csrf={session.csrfToken} busy={busy} submit={async payload => {
           const version = accountEpoch.current
           setBusy(true); setError(''); setExecution(null); setResultSettings(null)
@@ -242,6 +289,8 @@ export default function App() {
             if (currentAccount(version)) setBusy(false)
           }
         }} />}
+        <div hidden={Boolean(googleImage && discovery?.nanoBanana)}>
+      {!discovery?.available && <section className="panel"><h2>{discovery?.nanoBanana ? 'Local generation unavailable' : 'Image generation unavailable'}</h2><p>You can prepare a reference below. Generation requires an available image service.</p><button onClick={() => { const version = accountEpoch.current; api.discovery().then(value => { if (currentAccount(version)) setDiscovery(value) }).catch(() => { if (currentAccount(version)) setError('Service unavailable.') }) }}>Check again</button></section>}
       <ImageEditor discovery={discovery ?? { available: false, checkpoints: [], loras: [], templates: [] }} busy={busy} form={form} setForm={setForm} csrf={session.csrfToken} onReset={() => { imageDraftEpoch.current += 1; setError('') }} onSubmit={async form => {
         const version = accountEpoch.current
         setBusy(true); setError(''); setExecution(null); setResultSettings(null)
@@ -249,24 +298,11 @@ export default function App() {
         catch (e) { if (currentAccount(version)) { setError(e instanceof Error ? e.message : 'Generation failed.'); api.discovery().then(value => { if (currentAccount(version)) setDiscovery(value) }).catch(() => {}) } }
         finally { if (currentAccount(version)) setBusy(false) }
       }} />
-      {error && <p role="alert" className="error">{error}</p>}
-      {execution && execution.category !== 'speech' && <section className="panel results"><div className="row"><div><span className="eyebrow">CURRENT EXECUTION</span><h2>Result</h2></div><span className="badge">{execution.state.replace('_', ' ')}</span></div>
-        {['queued', 'running', 'submitting', 'cancel_requested'].includes(execution.state) && <button onClick={async () => { const version = accountEpoch.current; try { const value = await api.cancel(execution.id, session.csrfToken); if (currentAccount(version)) setExecution(value) } catch (e) { if (currentAccount(version)) setError(e instanceof Error ? e.message : 'Cancellation failed.') } }}>Request cancellation</button>}
-        {execution.state === 'submission_unknown' && <p>Submission could not be confirmed. No automatic retry was made.</p>}
-        {execution.state === 'completed' && <div className="assets">{execution.assets.length ? execution.assets.map(asset => <article key={asset.id}>
-          <div><ResultPreview item={asset} /></div>
-          <div><strong>{asset.displayName}</strong><small>{asset.mimeType} · {asset.sizeBytes === null ? 'Size pending' : `${(asset.sizeBytes / 1024 / 1024).toFixed(1)} MB`}</small>
-            <a href={asset.downloadUrl}>Download ↓</a>
-            {canOfferFrame && asset.mediaKind === 'image' && imageUploadTypes.includes(asset.mimeType) &&
-              (asset.sizeBytes === null || asset.sizeBytes <= imageUploadLimit) &&
-              <button type="button" onClick={() => {
-                if (signingOut.current) return
-                setFrameOffer(asset); setSection('Video')
-              }}>Use in Gemini Omni…</button>}
-            {asset.origin !== 'external' && asset.mediaKind === 'image' && ['image/png','image/jpeg','image/webp'].includes(asset.mimeType) && <><button onClick={async () => { const version = accountEpoch.current; try { const detail = await api.asset(asset.id); if (!currentAccount(version)) return; if (!Object.keys(detail.settings).length) { setError('Saved Image settings are unavailable.'); return } setResultSettings(detail.settings) } catch { if (currentAccount(version)) setError('Could not load settings.') } }}>View settings</button><button onClick={async () => { const version = accountEpoch.current, draftVersion = imageDraftEpoch.current; try { const detail = await api.asset(asset.id); if (currentAccount(version) && draftVersion === imageDraftEpoch.current) useSettings(detail.settings) } catch { if (currentAccount(version)) setError('Could not restore settings.') } }}>Use settings ↗</button></>}</div></article>) : <p>No files were returned.</p>}</div>}
-        {resultSettings && <dl className="settings-list">{Object.entries(resultSettings).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{Array.isArray(value) ? value.map((lora, index) => `${index + 1}. ${lora.name} (model ${lora.strengthModel}, CLIP ${lora.strengthClip})`).join('\n') || 'None' : value && typeof value === "object" ? JSON.stringify(value, null, 2) : String(value)}</dd></div>)}</dl>}
-      </section>}
-    </div>{section === 'Image' && <Assistant key={session.accountKey ?? session.userName} accountKey={session.accountKey ?? session.userName ?? ''} csrf={session.csrfToken} draft={form} />}</div></div></main></div>
+        </div>
+      </div>
+    </div></div>
+      </div>
+    </div></StudioContext.Provider></main></div>
 }
 
 function AccountSettings({ session, onChanged }: { session: Session; onChanged: (session: Session) => void }) {
@@ -350,6 +386,7 @@ export function ImageEditor({ discovery, onSubmit, onReset, busy, form, setForm,
     setSelectedStyle(''); setStyleName(''); setStyleError('')
     setValidationAttempt(0)
     setResetVersion(old => old + 1)
+    positivePrompt.current?.form?.querySelectorAll('details').forEach(panel => { panel.open = false })
     positivePrompt.current?.focus()
   }
   const selected = discovery.workflows?.find(item => item.id === form.workflowId)
@@ -401,7 +438,7 @@ export function ImageEditor({ discovery, onSubmit, onReset, busy, form, setForm,
     } catch (e) { setStyleError(e instanceof Error ? e.message : 'Style operation failed.') }
     finally { setStyleBusy(false) }
   }
-  return <form className="panel editor" noValidate onSubmit={event => {
+  return <form className="panel editor" aria-label="Local image" noValidate onSubmit={event => {
     event.preventDefault()
     if (busy) return
     if (!valid || !payload) { setValidationAttempt(old => old + 1); return }
@@ -414,13 +451,15 @@ export function ImageEditor({ discovery, onSubmit, onReset, busy, form, setForm,
       onAvailability={(key, available) => setReferenceAvailability(old => old[key] === available ? old : ({ ...old, [key]: available }))}
       onBusy={(key, working) => setBusyReferences(old => ({ ...old, [key]: working }))} />}
     {!declared && <>
-    <label>Model<select required value={form.checkpoint} onChange={e => set('checkpoint', e.target.value)}><option value="">Choose a model</option>{form.checkpoint && !checkpoints.some(x => x.name === form.checkpoint) && <option value={form.checkpoint} disabled>{form.checkpoint} (unavailable for this template)</option>}{checkpoints.map(x => <option key={x.id} value={x.name}>{x.name}</option>)}</select></label>
-    <div className="style-box"><div className="fields"><label>Style<select value={selectedStyle} onChange={e => { const found = styles.find(item => item.id === e.target.value); setSelectedStyle(e.target.value); setStyleName(found?.name ?? ''); if (found) setForm(old => ({ ...old, positivePrompt: found.positivePrompt, negativePrompt: found.negativePrompt })) }}><option value="">Choose a saved Style</option>{styles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    <label>モデル<select required value={form.checkpoint} onChange={e => set('checkpoint', e.target.value)}><option value="">Choose a model</option>{form.checkpoint && !checkpoints.some(x => x.name === form.checkpoint) && <option value={form.checkpoint} disabled>{form.checkpoint} (unavailable for this template)</option>}{checkpoints.map(x => <option key={x.id} value={x.name}>{x.name}</option>)}</select></label>
+    <details><summary>保存したプロンプト・スタイル</summary><div className="style-box"><div className="fields"><label>Style<select value={selectedStyle} onChange={e => { const found = styles.find(item => item.id === e.target.value); setSelectedStyle(e.target.value); setStyleName(found?.name ?? ''); if (found) setForm(old => ({ ...old, positivePrompt: found.positivePrompt, negativePrompt: found.negativePrompt })) }}><option value="">Choose a saved Style</option>{styles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label>Style name<input maxLength={100} value={styleName} onChange={e => setStyleName(e.target.value)} placeholder="Name this prompt recipe" /></label></div>
       <div className="row style-actions"><button type="button" disabled={styleBusy} onClick={() => styleAction('save')}>Save as new</button><button type="button" disabled={!style || styleBusy} onClick={() => styleAction('update')}>Update selected</button><button type="button" disabled={!style || styleBusy} onClick={() => styleAction('duplicate')}>Duplicate</button><button type="button" disabled={!style || styleBusy} onClick={() => styleAction('delete')}>Delete</button></div>
-      {styleError && <p role="alert" className="error">{styleError}</p>}<small>Applying a Style changes the prompts; edits afterward are your own draft.</small></div>
-    <label>Positive prompt<textarea ref={positivePrompt} required maxLength={20000} rows={8} value={form.positivePrompt} onChange={e => set('positivePrompt', e.target.value)} placeholder="A place, a person, a moment…" /></label>
-    <label>Negative prompt<textarea maxLength={20000} rows={5} value={form.negativePrompt} onChange={e => set('negativePrompt', e.target.value)} /></label>
+      {styleError && <p role="alert" className="error">{styleError}</p>}<small>Applying a Style changes the prompts; edits afterward are your own draft.</small></div></details>
+    <label>描きたいもの<textarea ref={positivePrompt} required maxLength={20000} rows={4} placeholder="被写体、背景、光の雰囲気など…" value={form.positivePrompt} onChange={e => set('positivePrompt', e.target.value)} /></label>
+    <label>入れたくないもの（任意）<textarea maxLength={20000} rows={2} value={form.negativePrompt} onChange={e => set('negativePrompt', e.target.value)} /></label>
+    {referenceRoles.length > 0 && <details open={referenceRoles.some(role => selected?.referenceRoles?.includes(role) || form[referenceFields[role]])}>
+    <summary>参照画像を準備する</summary>
     {referenceRoles.map(role => <ReferencePicker key={`${role}-${resetVersion}`} enabled={Boolean(discovery.managedInputReady && selected?.referenceRoles?.includes(role))}
       label={{ initial_image: "Initial image (img2img)", character_image: "Character reference", style_image: "Visual style reference", control_image: "Pose / structure reference" }[role]}
       help={selected?.referenceRoles?.includes(role) ? ({ initial_image: "Redraw this image. Lower denoise keeps more of the original.", character_image: "Use this character's appearance as a guide. Exact identity is not guaranteed.", style_image: "Use the colors and drawing style of this image as a guide.", control_image: "Upload a prepared pose, depth or edge map matching this workflow's ControlNet model. A photograph is not automatically converted." }[role]) : undefined}
@@ -428,6 +467,7 @@ export function ImageEditor({ discovery, onSubmit, onReset, busy, form, setForm,
       onChange={id => { setForm(old => ({ ...old, [referenceFields[role]]: id })); setReferenceAvailability(old => ({ ...old, [role]: !id })) }}
       onAvailability={available => setReferenceAvailability(old => old[role] === available ? old : ({ ...old, [role]: available }))}
       onBusy={working => setBusyReferences(old => ({ ...old, [role]: working }))} />)}
+    </details>}
     {Object.entries(referenceFields).some(([role, field]) => form[field] && !selected?.referenceRoles?.includes(role)) && <p role="alert">This workflow does not use every attached reference. Remove the reference images this workflow does not support, or choose another workflow.</p>}
     {!referencesValid && <p role="alert">Choose an available image for every reference used by this workflow.</p>}
     <div className="fields four">{(['width', 'height', 'steps', 'cfg'] as const).map(key => <label key={key}>{key}<input disabled={!supports(key)} type="number" min={spec(key)?.minimum ?? (key === 'steps' ? 1 : key === 'cfg' ? 0 : 64)} max={spec(key)?.maximum ?? (key === 'steps' ? 150 : key === 'cfg' ? 100 : 4096)} step={spec(key)?.multiple_of ?? (key === 'cfg' ? 'any' : key === 'steps' ? 1 : 8)} value={form[key]} onChange={e => set(key, e.target.value)} /></label>)}</div>

@@ -8,7 +8,8 @@ export type Discovery = { nanoBanana?: boolean; available: boolean; templates: s
 export type VideoWorkflow = Omit<Workflow, 'image'> & { video: { profile: 'wan-video-v1' | 'minimax-h3-video-v1' | 'ltx-video-v1'; mode: 'i2v' | 'flf2v' } }
 export type VideoDiscovery = { omni?: boolean; available: boolean; workflows: VideoWorkflow[]; managedInputReady: boolean }
 export type OmniInput = {
-  workflowId: 'gemini-omni-1.2-flash'; prompt: string; aspect_ratio: string; mode: string
+  direction?: import("./SharedMedia").Draft
+  workflowId: 'gemini-omni-1.2-flash'; videoInputId?:string; silent?:boolean; prompt: string; aspect_ratio: string; mode: string
   duration: number; resolution: string; imageInputs: Record<string, string>; accept_google_charge: true
 }
 export type VideoInput = { workflowId: string; definitionVersion: number; definitionDigest: string; additionalParameters: Record<string, unknown>; imageInputs: Record<string, string> }
@@ -200,6 +201,7 @@ export type DiagnosticEvent = {
 export type DiagnosticPage = { items: DiagnosticEvent[]; nextCursor: number | null; canViewAll: boolean; scope: string }
 export type DiagnosticQuery = { requestId?: string; level?: string; component?: string; before?: number; scope?: string }
 export const api = {
+  sharedMedia: <T>(action:string, payload:unknown, csrf:string) => post<T>("/api/generation/media",{action,payload},csrf),
   logs: (query: DiagnosticQuery = {}) => request<DiagnosticPage>(`/api/diagnostics/logs?${new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined && value !== '').map(([key, value]) => [key, String(value)]))}`),
   reportDiagnostic: async (kind: 'network_failure' | 'script_error' | 'unhandled_rejection' | 'http_failure', csrf: string, status?: number) => {
     try {

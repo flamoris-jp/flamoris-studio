@@ -39,3 +39,19 @@ def test_nano_ownership_confirmation_and_order(clients, tmp_path):
     assert calls[0] == "ready"
     assert calls[1]["references"] == list(gateway.input_records)[:2]
     assert "workflowId" not in calls[1]
+
+
+def test_mask_and_layer_modes_require_exact_input_counts():
+    import uuid
+    import pytest
+    from flamoris_studio.app import NanoRequest
+
+    base = dict(workflowId="nano-banana-3", prompt="separate", image_size="1K",
+                aspect_ratio="16:9", transparent=False, accept_google_charge=True)
+    refs = [uuid.uuid4(), uuid.uuid4()]
+    assert NanoRequest(**base, references=refs, mask_edit=True)
+    assert NanoRequest(**base, references=refs[:1], layers=True)
+    for patch in [dict(references=refs, layers=True), dict(references=refs[:1], mask_edit=True),
+                  dict(references=refs, mask_edit=True, layers=True)]:
+        with pytest.raises(ValueError):
+            NanoRequest(**base, **patch)

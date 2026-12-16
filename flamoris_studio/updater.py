@@ -7,7 +7,7 @@ from flamoris_update_core.owner_cli import serve
 
 SCHEMAS = {
     "configuration": "studio-config-1",
-    "database": "20261012_13",
+    "database": "20261216_14",
     "thumbnails": "studio-thumbnails-1",
 }
 
@@ -20,7 +20,7 @@ def inspect_domain(config, resources):
     with database.connect() as conn, conn.transaction():
         conn.execute("SET TRANSACTION READ ONLY")
         history = conn.execute("SELECT version_num FROM public.alembic_version").fetchall()
-        if history not in ([("20261005_12",)], [("20261012_13",)]):
+        if history not in ([("20261005_12",)], [("20261012_13",)], [("20261216_14",)]):
             raise UpdateError("unsupported_migration")
         uncertain = bool(
             conn.execute(
@@ -40,7 +40,7 @@ def inspect_domain(config, resources):
 
 
 def factory(config):
-    return ApplicationOwner(config, "flamoris-studio", "1.6.0", inspect_domain)
+    return ApplicationOwner(config, "flamoris-studio", "1.7.0", inspect_domain)
 
 
 def main():

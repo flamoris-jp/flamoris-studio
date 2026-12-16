@@ -1,7 +1,8 @@
+import { useStudioTools } from './Direction'
 import OmniVideo from './OmniVideo'
 import { useEffect, useRef, useState } from 'react'
 import { api, HTTPFailure, type Asset, type Execution, type ParameterSpec, type VideoDiscovery, type VideoInput, type OmniInput, type VideoWorkflow } from './api'
-import { ResultPreview } from './Gallery'
+import { MediaStage } from './MediaStage'
 import { legalSeed, parameterProblem, ReferencePicker, seedDomain, validValue } from './WorkflowImage'
 import { useActionFeedback, type ReportProblem } from './ActionFeedback'
 import VideoPostprocess from "./VideoPostprocess"
@@ -59,6 +60,7 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
   active?: boolean; frameOffer?: Asset | null; onDismissFrame?: () => void; onFrameAvailability?: (available: boolean) => void
   csrf: string; accountKey: string; execution: Execution | null; onExecution: (value: Execution | null) => void; authorized?: () => boolean
 }) {
+  const studio=useStudioTools()
   const [tab, setTab] = useState<"generate" | "omni" | "upscale" | "interpolate">("generate")
   const [discovery, setDiscovery] = useState<VideoDiscovery>({ available: false, workflows: [], managedInputReady: false })
   const [form, setForm] = useState<VideoDraft>({})
@@ -79,8 +81,8 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
   const canAccept = Boolean(discovery.omni && discovery.managedInputReady && !locked && !checking && !working)
   useEffect(() => { onFrameAvailability?.(canAccept) }, [canAccept, onFrameAvailability])
   useEffect(() => {
-    if (frameOffer && discovery.omni) setTab('omni')
-  }, [frameOffer, discovery.omni])
+    if ((frameOffer || studio?.offer?.kind==='video') && discovery.omni) setTab('omni')
+  }, [frameOffer, discovery.omni, studio?.offer])
   const missing = item?.referenceRoles?.some(role => references[role] !== true) ?? true
   if (checking) problems.push('Video service: availability is still being checked. Wait, then press Generate again.')
   else if (!discovery.available) problems.push('Video service: unavailable. Use Check again to refresh availability.')
@@ -156,7 +158,26 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
     }, 2500)
     return () => { live = false; clearInterval(timer) }
   }, [execution?.id, execution?.state])
-  return <section className="panel"><span className="eyebrow">VIDEO</span><div className="row" aria-label="Video operation">{(["generate","upscale","interpolate"] as const).map(value => <button key={value} type="button" aria-pressed={tab === value} disabled={locked || working} onClick={() => setTab(value)}>{({generate:"Generate",upscale:"SeedVR2 Upscale",interpolate:"RIFE Interpolate"})[value]}</button>)}
+  return <section className="workbench">
+    <MediaStage active={visible} kind="video" execution={execution}>
+    {execution && <div className="job-status"><strong>生成状況</strong><span className="badge">{execution.state.replaceAll('_', ' ')}</span>
+      {execution.state === 'busy' && <p>The generation service is busy; no new generation was accepted.</p>}
+      {['unknown', 'submission_unknown'].includes(execution.state) && <p>The generation outcome is uncertain. No automatic resubmission was made.</p>}
+      {['queued', 'running', 'cancel_requested', 'unknown'].includes(execution.state) && <button onClick={async () => {
+        const version = epoch.current
+        try { const value = await api.cancel(execution.id, csrf); if (current(version)) onExecution(value) }
+        catch { if (current(version)) setError('Cancellation could not be confirmed. Continue checking this execution.') }
+      }}>Request cancellation</button>}
+      <button type="button" onClick={async () => {
+        const version = epoch.current
+        try { const value = await api.result(execution.id); if (current(version)) { onExecution(value); setError('') } }
+        catch { if (current(version)) setError('Video result is temporarily unavailable.') }
+      }}>Reload result</button>
+    </div>}
+    </MediaStage>
+    <div className="inspector">
+      <h2>動画をつくる</h2>
+      <div className="methods motion-tools" aria-label="Video operation">{(["generate","upscale","interpolate"] as const).map(value => <button key={value} type="button" aria-pressed={tab === value} disabled={locked || working} onClick={() => setTab(value)}>{({generate:"ローカル生成",upscale:"SeedVR2 Upscale",interpolate:"RIFE Interpolate"})[value]}</button>)}
       {discovery.omni && <button type="button" aria-pressed={tab === 'omni'} disabled={locked || working}
         onClick={() => setTab('omni')}>Gemini Omni Flash</button>}
     </div>
@@ -164,7 +185,7 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
       <OmniVideo csrf={csrf} active={visible && tab === 'omni'} frameOffer={frameOffer} onDismissFrame={onDismissFrame}
         authorized={authorized} locked={locked || checking} send={sendVideo} onWorking={setOmniWorking} />
     </div>}
-    <div hidden={tab !== "generate"}><h2>Animate an image</h2><p>Choose a start image and describe the motion.</p>
+    <div hidden={tab !== "generate"}><h2>画像を動かす</h2><p>最初の画像を選び、どんな動きにしたいか入力してください。</p>
     <div className="row"><label>Video recipe<select disabled={locked || working} value={form.workflowId ?? ''} onChange={event => {
       const selected = discovery.workflows.find(recipe => recipe.id === event.target.value)
       if (selected) { setForm(videoDraft(selected)); setReferences({}); setError('') }
@@ -212,20 +233,6 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
     }} />
     {tab !== "generate" && error && <p role="alert" className="error">{error}</p>}
     {tab !== "generate" && uncertain && pendingId && <button type="button" onClick={() => recover(pendingId)}>Check previous request</button>}
-    {execution && <div className="results"><h3>Video result</h3><span className="badge">{execution.state.replaceAll('_', ' ')}</span>
-      {execution.state === 'busy' && <p>The generation service is busy; no new generation was accepted.</p>}
-      {['unknown', 'submission_unknown'].includes(execution.state) && <p>The generation outcome is uncertain. No automatic resubmission was made.</p>}
-      {['queued', 'running', 'cancel_requested', 'unknown'].includes(execution.state) && <button onClick={async () => {
-        const version = epoch.current
-        try { const value = await api.cancel(execution.id, csrf); if (current(version)) onExecution(value) }
-        catch { if (current(version)) setError('Cancellation could not be confirmed. Continue checking this execution.') }
-      }}>Request cancellation</button>}
-      {execution.state === 'completed' && <div className="assets">{execution.assets.map(asset => <article key={asset.id}><ResultPreview item={asset} /><strong>{asset.displayName}</strong><a href={asset.downloadUrl}>Download ↓</a></article>)}</div>}
-      <button type="button" onClick={async () => {
-        const version = epoch.current
-        try { const value = await api.result(execution.id); if (current(version)) { onExecution(value); setError('') } }
-        catch { if (current(version)) setError('Video result is temporarily unavailable.') }
-      }}>Reload result</button>
-    </div>}
+    </div>
   </section>
 }

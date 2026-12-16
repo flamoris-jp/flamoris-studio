@@ -88,6 +88,7 @@ class Lora(BaseModel):
 
 
 class NanoRequest(BaseModel):
+    direction: dict | None = Field(default=None, exclude=True)
     model_config = ConfigDict(extra="forbid")
     workflowId: Literal["nano-banana-3"]
     prompt: str = Field(min_length=1, max_length=4000, pattern=r"\S")
@@ -95,10 +96,16 @@ class NanoRequest(BaseModel):
     aspect_ratio: Literal["1:1", "16:9", "9:16", "4:3", "3:4"]
     transparent: bool = Field(strict=True)
     references: list[uuid.UUID] = Field(max_length=4)
+    layers: bool = Field(default=False, strict=True)
+    mask_edit: bool = Field(default=False, strict=True)
     accept_google_charge: bool = Field(strict=True)
 
     @model_validator(mode="after")
     def require_confirmation(self):
+        if self.layers and (self.mask_edit or self.transparent or len(self.references) != 1):
+            raise ValueError("Layer decomposition requires one unmasked image")
+        if self.mask_edit and len(self.references) != 2:
+            raise ValueError("Provide a base image and mask")
         if not self.accept_google_charge:
             raise ValueError("Confirm external generation")
         return self
@@ -297,7 +304,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
     mount_speech(app, view, set_status)
     mount_music(app, view, set_status)
     mount_native_music(app, view, set_status)
-    mount_video(app, view, set_status)
+    video_submit = mount_video(app, view, set_status)
     mount_video_postprocess(app, view, set_status)
     mount_voice(app, view, set_status)
 
@@ -655,6 +662,8 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
         return await dispatch_image(request, db, user_id, route, selected, values, parameters, reference_rows)
 
     async def nano_submit(input, request, db, user_id, route):
+        from .media_directions import checked_direction
+        input = checked_direction(input)
         rows = {}
         for i, handle in enumerate(input.references):
             row = owned_input(db, handle, user_id)
@@ -666,6 +675,10 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
             raise HTTPException(409, "Nano Banana is disabled")
         image_access(request, db, user_id, route)
         values = input.model_dump(mode="json")
+        if not input.layers:
+            values.pop("layers")
+        if not input.mask_edit:
+            values.pop("mask_edit")
         parameters = {k: v for k, v in values.items() if k not in {"references", "workflowId"}}
         return await dispatch_image(request, db, user_id, route, {"id": input.workflowId},
                                     values, parameters, rows, nano=True)
@@ -1193,6 +1206,8 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
             headers["Content-Disposition"] = f'attachment; filename="{filename(asset.display_name)}"'
         return Response(data, media_type=mime, headers=headers)
 
+    from .shared_media import mount_media
+    mount_media(app, NanoRequest, submit, video_submit, result, new_input, InputCreate)
     dist = os.getenv("STUDIO_WEB_DIST")
     if dist and os.path.isdir(dist):
         app.mount("/", StaticFiles(directory=dist, html=True), name="web")

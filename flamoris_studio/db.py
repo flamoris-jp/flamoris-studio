@@ -221,3 +221,14 @@ def make_session_factory():
     if not dsn:
         raise RuntimeError("STUDIO_DATABASE_URL must be configured")
     return sessionmaker(create_engine(dsn, pool_pre_ping=True), expire_on_commit=False)
+
+
+class MediaDraft(Base):
+    __tablename__ = "media_drafts"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(8))
+    values_json: Mapped[dict] = mapped_column(JSONB)
+    claimed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
