@@ -50,6 +50,8 @@ export default function Assistant({ csrf, accountKey, draft, dock, initiallyOpen
   const [notice, setNotice] = useState('')
   const [clock, setClock] = useState(Date.now())
   const [revision, setRevision] = useState(1)
+  const attempted = useRef(false)
+  const [catalogError, setCatalogError] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const previous = useRef<string | undefined>(undefined)
   const session = useRef<string | undefined>(undefined)
@@ -91,9 +93,9 @@ export default function Assistant({ csrf, accountKey, draft, dock, initiallyOpen
   useEffect(() => {
     if (!open) return
     let active = true
-    api.assistantModels(csrf).then(result => { if (active) { setModels(result.models); setDefaultModel(result.defaultModelId || '') } }).catch(() => { if (active) setModels([]) })
+    api.assistantModels(csrf).then(result => { if (active) { setCatalogError(false); setModels(result.models); setDefaultModel(result.defaultModelId || '') } }).catch(() => { if (active) setCatalogError(true) })
     return () => { active = false }
-  }, [open, csrf])
+  }, [open, csrf, refresh])
   const allowed = (id: string | undefined) => models.some(model => model.id === id)
   const modelId = preferredModel !== null ? (allowed(preferredModel) ? preferredModel : '') :
     allowed(state.modelId) ? state.modelId! : allowed(defaultModel) ? defaultModel : ''
@@ -103,58 +105,71 @@ export default function Assistant({ csrf, accountKey, draft, dock, initiallyOpen
     !!state.expiresAt && Date.parse(state.expiresAt) > clock
   const validQuestion = question.trim() && new TextEncoder().encode(question).length <= 16384
   const problems: string[] = []
-  if (!ready) problems.push(dock ? '接続を確認し、必要なら会話モデルを起動してください。' : 'Assistant availability: not ready or the check has expired. Press Check availability; start the selected model if no conversation is active.')
-  if (!selectionMatches) problems.push(dock ? '選んだ会話モデルを起動するか、切り替えてください。' : 'Conversation model: start or switch to the selected model before sending the question.')
+  if (!ready) problems.push(dock ? '接続を再確認してください。' : 'Assistant availability: not ready or the check has expired. Press Check availability.')
+  if (!selectionMatches) problems.push(dock ? '会話モデルを選び直してください。' : 'Conversation model: select the conversation model again.')
   if (!question.trim()) problems.push(dock ? 'メッセージを入力してください。' : 'Question: enter a question before sending.')
   else if (!validQuestion) problems.push('Question: use at most 16384 UTF-8 bytes.')
   if (selecting || switchUncertain) problems.push('Model selection: confirm the pending start or switch before sending. Use Check model switch for an unconfirmed switch.')
   if (uncertain) problems.push('Previous question: its outcome is unconfirmed. Start a new conversation explicitly before sending a new question; this click will not retry it.')
   if (attach && !capturedDraft) problems.push('Attached Image draft: complete valid Image settings or turn off Attach current Image draft.')
   const validation = useActionFeedback(problems)
-  const modelProblems: string[] = []
-  if (!modelId && !pendingSwitch.current) modelProblems.push('Conversation model: choose an available model first.')
-  if (uncertain) modelProblems.push('Previous question: its outcome is unconfirmed. Use Start new conversation explicitly before starting another model.')
-  const modelValidation = useActionFeedback(modelProblems)
+  async function connect(modelId: string) {
+    if (sending || selecting || uncertain || !modelId && !pendingSwitch.current) return
+    attempted.current = true
+    setSelecting(true)
+    setNotice('')
+    try {
+      const continuing = !!pendingSwitch.current || !!state.sessionKey && !!state.modelId
+      if (continuing && !pendingSwitch.current) pendingSwitch.current = { requestId: crypto.randomUUID(), sessionKey: state.sessionKey!, expectedModelId: state.modelId!, modelId }
+      const result = continuing ? await api.assistantSwitch(pendingSwitch.current!, csrf) : await api.assistantStart(modelId, csrf, true)
+      if (!alive.current) return
+      setPreferredModel(result.modelId)
+      const saved = saveAssistantModel(accountKey, result.modelId)
+      if (!continuing) { previous.current = undefined; setTurns([]) }
+      pendingSwitch.current = null; setSwitchUncertain(false); session.current = result.sessionKey
+      setState({ available: false, state: 'unknown', sessionKey: result.sessionKey, modelId: result.modelId })
+      setNotice(saved ? '' : 'This browser could not save the model choice for a reload.')
+    } catch (error) {
+      if (alive.current) {
+        setSwitchUncertain(!!pendingSwitch.current)
+        setNotice(error instanceof Error ? error.message : '接続を確認できませんでした。')
+      }
+    } finally { if (alive.current) setSelecting(false) }
+  }
+  useEffect(() => {
+    if (!open || sending || selecting || uncertain || switchUncertain || catalogError || !modelId) return
+    if (state.sessionKey && state.state === 'ready') attempted.current = false
+    if (state.state === 'idle' && !attempted.current) void connect(modelId)
+  }, [state, open, sending, selecting, uncertain, switchUncertain, catalogError, modelId])
   return <section className="panel assistant-panel" aria-label="Agent assistant">
     {dock ? <div className="agent-title">
       <button aria-expanded={open} aria-label={open ? 'Agentを閉じる' : 'Agentを開く'} onClick={dock.toggle}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z"/><path d="M7 9h10M7 13h6"/></svg>
         Agent <span>{open ? '‹' : '›'}</span>
       </button>
-      {open && <small data-ready={ready} role="status">{ready ? '接続中' : state.state === 'busy' ? '処理中' : state.state === 'unknown' ? '確認中' : '未接続'}</small>}
+      {open && <small data-ready={ready} role="status">{selecting ? '接続中…' : ready ? '接続中' : state.state === 'busy' ? '処理中' : state.state === 'unknown' ? '確認中' : '未接続'}</small>}
     </div> : <div className="row"><h2>Agent assistant</h2><button aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Collapse' : 'Ask Agent'}</button></div>}
     {open && <>
       <details className="agent-options" open={!dock || !ready || !selectionMatches || switchUncertain}>
       {!dock && <summary hidden>Settings</summary>}{dock && <summary>{models.find(m => m.id === state.modelId)?.display_name || state.modelId || 'モデル設定'}{state.modelId && models.find(m => m.id === state.modelId)?.data_flow === 'remote_authorized' && ' · OpenAI API'}</summary>}
       {!dock && <p role="status">{ready ? 'Ready' : state.state === 'ready' ? 'Checking availability' : state.state}</p>}
-      <button disabled={sending} onClick={() => setRefresh(value => value + 1)}>{dock ? '接続を確認' : 'Check availability'}</button>
+      <button disabled={sending || selecting} onClick={() => {
+        if (state.state === 'idle' && modelId && !catalogError && !switchUncertain && !uncertain) void connect(modelId)
+        else { attempted.current = false; setRefresh(value => value + 1) }
+      }}>{dock ? '接続を確認' : 'Check availability'}</button>
+      {catalogError && <p role="alert">会話モデルの一覧を取得できませんでした。接続を再確認してください。</p>}
       {models.length > 0 && <section aria-label="Assistant model selection">
         <label>{dock ? '会話モデル' : 'Conversation model'}<select value={modelId} disabled={sending || selecting || switchUncertain || uncertain} onChange={e => {
           const selected = e.target.value
           setPreferredModel(selected)
+          if (selected && selected !== state.modelId && (state.sessionKey || state.state === 'idle')) void connect(selected)
           if (!saveAssistantModel(accountKey, selected)) setNotice('Model choice is kept for navigation, but this browser could not save it for a reload.')
         }}><option value="">Select a model</option>{models.map(m => <option key={m.id} value={m.id}>{m.display_name} · {m.data_flow === 'local_only' ? 'Internal LLM' : 'OpenAI API'}</option>)}</select></label>
         {preferredModel && !allowed(preferredModel) && <p role="alert">Your saved model is unavailable. Select an available model to continue.</p>}
         {!dock && <p>You can switch models while keeping this conversation and its personality.</p>}
-        {modelValidation.feedback}
-        <button disabled={sending || selecting} onClick={async () => {
-          if (sending || selecting || !modelValidation.check()) return
-          setSelecting(true); setNotice('')
-          try {
-            const continuing = !!pendingSwitch.current || !!state.sessionKey && !!state.modelId
-            if (continuing && !pendingSwitch.current) pendingSwitch.current = { requestId: crypto.randomUUID(), sessionKey: state.sessionKey!, expectedModelId: state.modelId!, modelId }
-            const result = continuing ? await api.assistantSwitch(pendingSwitch.current!, csrf) : await api.assistantStart(modelId, csrf)
-            if (!alive.current) return
-            setPreferredModel(result.modelId)
-            const saved = saveAssistantModel(accountKey, result.modelId)
-            if (!continuing) { previous.current = undefined; setTurns([]) }
-            pendingSwitch.current = null; setSwitchUncertain(false); session.current = result.sessionKey
-            setState({ available: false, state: 'unknown', sessionKey: result.sessionKey, modelId: result.modelId })
-            setNotice((continuing ? 'Model switched. This conversation and your unsent question are preserved.' : 'Selected model started. Your unsent question is preserved.') + (saved ? '' : ' This browser could not save the model choice for a reload.')); setRefresh(v => v + 1)
-          }
-          catch (error) { if (alive.current) { setSwitchUncertain(!!pendingSwitch.current); setNotice(error instanceof Error ? error.message : 'Model selection could not be confirmed.') } }
-          finally { if (alive.current) setSelecting(false) }
-        }}>{dock ? (switchUncertain ? '切り替えを確認' : state.sessionKey && state.modelId ? 'モデルを切り替える' : 'モデルを起動') : switchUncertain ? 'Check model switch' : state.sessionKey && state.modelId ? 'Switch selected model' : 'Start selected model'}</button>
+        {switchUncertain && <button disabled={sending || selecting} onClick={() => void connect(modelId)}>
+        {dock ? '切り替えを確認' : 'Check model switch'}
+      </button>}
       </section>}
       {!dock && state.modelId && <p>Active conversation model: {models.find(m => m.id === state.modelId)?.display_name ?? state.modelId}</p>}
       </details>
@@ -205,7 +220,7 @@ export default function Assistant({ csrf, accountKey, draft, dock, initiallyOpen
       <button disabled={sending || selecting} onClick={async () => {
         if (sending || selecting) return
         if (models.length > 0 && !modelId) { setNotice('Conversation model: choose an available model before starting a new conversation.'); return }
-        validation.clear(); modelValidation.clear()
+        validation.clear()
         setSelecting(true)
         try {
           let saved = true

@@ -505,3 +505,27 @@ def test_populated_assistant_migration_cannot_erase_request_fences(
                 revision.module.downgrade()
     with factory() as db:
         assert db.scalar(select(AssistantSession)) is not None
+
+
+def test_idle_agent_auto_start_respects_active_session(clients, monkeypatch):
+    a, _, _, factory = clients
+    headers = {"X-CSRF-TOKEN": register(a, "idle@example.test")}
+    configure(monkeypatch, factory)
+    monkeypatch.setenv("STUDIO_AGENT_SETTINGS_ENABLED", "1")
+    agent = FakeAgent()
+
+    async def models(actor):
+        return {"models": [{"id": "api", "data_flow": "remote_authorized"}]}
+
+    agent.models = models
+    install(a, agent)
+    result = a.post("/api/assistant/availability", headers=headers)
+    assert result.status_code == 200
+    assert result.json() == {"available": False, "state": "idle"}
+    assert not agent.opens
+    payload = {"modelId": "api", "onlyIfIdle": True}
+    first = a.post("/api/assistant/start", json=payload, headers=headers)
+    again = a.post("/api/assistant/start", json=payload, headers=headers)
+    assert first.status_code == again.status_code == 200
+    assert first.json()["sessionKey"] == again.json()["sessionKey"]
+    assert len(agent.opens) == 1 and not agent.asks

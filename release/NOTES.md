@@ -1,3 +1,3 @@
-# Studio 1.7.1
+# Studio 1.7.2
 
-Keep Nano Banana visible during local discovery. Check Google availability independently on selection. Do not fetch full image originals for every history thumbnail. Release the execution lock before native image transfer and re-check user and asset ownership on return. No new migration.
+Agent connects automatically when idle and switches when a model is selected. Connection errors stay in the Agent panel. No question or media generation is submitted during connection. No migration or setting change required.

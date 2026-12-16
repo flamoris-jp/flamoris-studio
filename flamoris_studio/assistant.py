@@ -128,17 +128,22 @@ def reauthorize(request, db, user, actor):
         raise HTTPException(409, "Assistant binding changed; refresh before sending")
 
 
+class NoConversation(HTTPException):
+    def __init__(self):
+        super().__init__(409, "Select a model and start a conversation first")
+
+
 async def session_for(request, db, user, actor, gateway, *, selection=None):
     cached = db.get(AssistantSession, user)
     if (
-        selection is None
+        (selection is None or selection.onlyIfIdle)
         and cached
         and cached.binding_digest == actor[3]
         and cached.expires_at > now() + timedelta(seconds=20)
     ):
         return cached
     if selection is None and os.getenv("STUDIO_AGENT_SETTINGS_ENABLED") == "1":
-        raise HTTPException(409, "Select a model and start a conversation first")
+        raise NoConversation()
     db.rollback()
     keys = (
         actor[0]
@@ -160,7 +165,7 @@ async def session_for(request, db, user, actor, gateway, *, selection=None):
         .with_for_update()
     )
     if (
-        selection is None
+        (selection is None or selection.onlyIfIdle)
         and cached
         and cached.binding_digest == actor[3]
         and cached.expires_at > now() + timedelta(seconds=20)
@@ -201,6 +206,7 @@ async def bounded_body(request, limit):
 
 
 class ModelSelection(BaseModel):
+    onlyIfIdle: StrictBool = False
     model_config = ConfigDict(extra="forbid", strict=True)
     modelId: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
     remoteConsent: StrictBool = Field(
@@ -326,8 +332,8 @@ def mount_assistant(app):
             )
             return {
                 "sessionKey": str(binding.id),
-                "modelId": selection.modelId,
-                "remoteConsent": selection.remoteConsent,
+                "modelId": binding.model_id or selection.modelId,
+                "remoteConsent": binding.remote_consent,
             }
         except AgentError:
             raise HTTPException(
@@ -602,6 +608,8 @@ def mount_assistant(app):
                     "modelId": current.model_id,
                     "remoteConsent": current.remote_consent,
                 }
+        except NoConversation:
+            return {"available": False, "state": "idle"}
         except (AgentError, TimeoutError):
             return {"available": False, "state": "unavailable"}
         finally:

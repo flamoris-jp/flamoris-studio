@@ -89,7 +89,7 @@ test('revoked saved model stays unselected instead of falling back or starting',
   expect(host.querySelector('select')!.value).toBe('')
   expect(host.textContent).toContain('Your saved model is unavailable')
   await explainBlockedAction('Send question')
-  await explainBlockedAction('Switch selected model')
+  expect(host.textContent).not.toContain('Switch selected model')
   expect(start).not.toHaveBeenCalled()
   expect(readAssistantModel(accountKey)).toBe('removed')
 })
@@ -148,7 +148,7 @@ test('remote conversation starts and restarts with normal model controls', async
   vi.spyOn(api, 'assistantModels').mockResolvedValue({ models: [
     { id: 'api', display_name: 'Remote', data_flow: 'remote_authorized' },
   ], defaultModelId: 'api' })
-  vi.spyOn(api, 'assistantAvailability').mockImplementation(async () => started ? { ...ready(), modelId: 'api' } : { available: false, state: 'unavailable' })
+  vi.spyOn(api, 'assistantAvailability').mockImplementation(async () => started ? { ...ready(), modelId: 'api' } : { available: false, state: 'idle' })
   const start = vi.spyOn(api, 'assistantStart').mockImplementation(async () => {
     started = true
     return { sessionKey: 'studio-session', modelId: 'api' }
@@ -156,9 +156,8 @@ test('remote conversation starts and restarts with normal model controls', async
   const confirm = vi.spyOn(window, 'confirm')
   await show(); await type('keep my draft')
   expectNoConsent()
-  expect(button('Start selected model').disabled).toBe(false)
-  await click('Start selected model')
-  expect(start).toHaveBeenCalledWith('api', 'csrf')
+  expect(host.textContent).not.toContain('Start selected model')
+  expect(start).toHaveBeenCalledWith('api', 'csrf', true)
   expect(readAssistantModel(accountKey)).toBe('api')
   expect(host.querySelector('textarea')!.value).toBe('keep my draft')
   expect(button('Send question').disabled).toBe(false)
@@ -185,9 +184,8 @@ test.each(['local', 'api'])('switching from %s to remote needs no consent and pr
   await show(); await type('first'); await click('Send question'); await type('unsent')
   expectNoConsent()
   await selectModel('api2')
-  await explainBlockedAction('Send question')
-  expect(button('Switch selected model').disabled).toBe(false)
-  await click('Switch selected model')
+  expect(handoff).toHaveBeenCalledTimes(1)
+  expect(ask).toHaveBeenCalledTimes(1)
   expect(handoff.mock.calls[0][0]).not.toHaveProperty('remoteConsent')
   expect(host.querySelector('textarea')!.value).toBe('unsent')
   expect(host.textContent).toContain('previous answer')
@@ -216,7 +214,6 @@ test('switching after a turn preserves the conversation handle and unsent questi
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(selector, 'second')
     selector.dispatchEvent(new Event('change', { bubbles: true }))
   })
-  await click('Switch selected model')
   expect(handoff).toHaveBeenCalledTimes(1)
   expect(host.textContent).toContain('previous answer')
   expect(host.querySelector('textarea')!.value).toBe('unsent')
@@ -225,12 +222,12 @@ test('switching after a turn preserves the conversation handle and unsent questi
 })
 
 test('an unconfirmed switch can only be checked with the same request identity', async () => {
-  vi.spyOn(api, 'assistantModels').mockResolvedValue({ models: [{ id: 'local', display_name: 'Local', data_flow: 'local_only' }], defaultModelId: 'local' })
+  vi.spyOn(api, 'assistantModels').mockResolvedValue({ models: [{ id: 'local', display_name: 'Local', data_flow: 'local_only' }, { id: 'second', display_name: 'Second', data_flow: 'local_only' }], defaultModelId: 'local' })
   const availability = vi.spyOn(api, 'assistantAvailability').mockImplementation(async () => ({ ...ready(), modelId: 'local' }))
   const start = vi.spyOn(api, 'assistantStart')
   const handoff = vi.spyOn(api, 'assistantSwitch').mockRejectedValue(new Error('Acknowledgement lost'))
   await show(); await type('keep this')
-  await click('Switch selected model')
+  await selectModel('second')
   expect(host.querySelector('select')!.disabled).toBe(true)
   await explainBlockedAction('Send question')
   availability.mockRejectedValue(new Error('Old upstream session is unavailable'))
@@ -382,4 +379,34 @@ test('the media dock keeps turns and unsent text across workspaces without carry
   expect(host.querySelector('[role=log]')!.textContent).toContain('advice 2')
   await click('新しい会話')
   expect(host.querySelector('[role=log]')!.textContent).not.toContain('advice')
+})
+
+test('failed auto-connect is local and never retries or sends on a poll', async () => {
+  vi.spyOn(api, 'assistantModels').mockResolvedValue(modelCatalog)
+  vi.spyOn(api, 'assistantAvailability').mockResolvedValue({ available: false, state: 'idle' })
+  const ask = vi.spyOn(api, 'assistantAsk')
+  const start = vi.spyOn(api, 'assistantStart').mockRejectedValue(new Error('Connection failed'))
+  await show()
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(host.textContent).toContain('Connection failed')
+  expect(start).toHaveBeenCalledTimes(1)
+  await click('Check availability')
+  expect(start).toHaveBeenCalledTimes(2)
+  expect(ask).not.toHaveBeenCalled()
+})
+
+test('Agent connection failures stay in Agent while login expiry is global', async () => {
+  const globalFailure = vi.fn()
+  window.addEventListener('studio-request-failure', globalFailure)
+  try {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 409 }))
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce(new Response('{}', { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(api.assistantAvailability('csrf')).rejects.toMatchObject({ status: 409 })
+    await expect(api.assistantStart('api', 'csrf', true)).rejects.toThrow('offline')
+    expect(globalFailure).not.toHaveBeenCalled()
+    await expect(api.assistantModels('csrf')).rejects.toMatchObject({ status: 401 })
+    expect(globalFailure).toHaveBeenCalledTimes(1)
+  } finally { window.removeEventListener('studio-request-failure', globalFailure) }
 })

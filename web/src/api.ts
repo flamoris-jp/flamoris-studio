@@ -40,13 +40,14 @@ const receiptMessages = new Map(Object.entries({
 }))
 
 async function observedFetch(path: string, options: RequestInit = {}): Promise<Response> {
+  const connection = /^\/api\/assistant\/(availability|models|start|switch)$/.test(path)
   let response: Response
   try { response = await fetch(path, { credentials: 'same-origin', ...options }) }
   catch (failure) {
-    if (!(failure instanceof DOMException && failure.name === 'AbortError')) typeof window !== 'undefined' && window.dispatchEvent(new CustomEvent('studio-request-failure', { detail: { kind: 'network_failure' } }))
+    if (!connection && !(failure instanceof DOMException && failure.name === 'AbortError')) typeof window !== 'undefined' && window.dispatchEvent(new CustomEvent('studio-request-failure', { detail: { kind: 'network_failure' } }))
     throw failure
   }
-  if (!response.ok) notifyHTTPFailure(response)
+  if (!response.ok && (!connection || response.status === 401)) notifyHTTPFailure(response)
   return response
 }
 function responseReference(response: Response): string | undefined {
@@ -140,7 +141,7 @@ export function imageUploadError(failure: unknown): string {
 }
 export type AgentModel = { id: string; display_name: string; data_flow: "local_only" | "remote_authorized" }
 export type Personality = { revision: number; display_name: string; sections: { title: string; content: string }[]; can_edit: boolean; scope: "shared_agent"; updated_at: string; sessionKey: string }
-export type AssistantAvailability = { available: boolean; state: 'ready' | 'offline' | 'busy' | 'unknown' | 'unavailable'; sessionKey?: string; expiresAt?: string; sessionExpiresAt?: string; modelId?: string; remoteConsent?: boolean }
+export type AssistantAvailability = { available: boolean; state: 'idle' | 'ready' | 'offline' | 'busy' | 'unknown' | 'unavailable'; sessionKey?: string; expiresAt?: string; sessionExpiresAt?: string; modelId?: string; remoteConsent?: boolean }
 export type AssistantAnswer = { requestHandle: string; sessionKey: string; text: string; provenance: { model: string; provider: string; execution_id?: string } }
 export class AssistantFailure extends Error {
   uncertain: boolean
@@ -214,7 +215,7 @@ export const api = {
   intelligenceDiscovery: () => request<IntelligenceDiscovery>('/api/intelligence/discovery'),
   intelligenceExecute,
   assistantModels: (csrf: string) => post<{ models: AgentModel[]; defaultModelId?: string }>('/api/assistant/models', {}, csrf),
-  assistantStart: (modelId: string, csrf: string) => post<{ sessionKey: string; modelId: string }>('/api/assistant/start', { modelId }, csrf),
+  assistantStart: (modelId: string, csrf: string, onlyIfIdle = false) => post<{ sessionKey: string; modelId: string }>('/api/assistant/start', onlyIfIdle ? { modelId, onlyIfIdle } : { modelId }, csrf),
   assistantSwitch: (payload: { requestId: string; sessionKey: string; expectedModelId: string; modelId: string }, csrf: string) => post<{ sessionKey: string; modelId: string; remoteConsent: boolean }>('/api/assistant/switch', payload, csrf),
   personality: (csrf: string) => post<Personality>('/api/assistant/personality', {}, csrf),
   personalityHistory: (csrf: string, beforeRevision?: number) => post<{ versions: Personality[]; beforeRevision: number | null }>('/api/assistant/personality/history', { ...(beforeRevision ? { beforeRevision } : {}) }, csrf),
