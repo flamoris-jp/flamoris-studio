@@ -32,6 +32,9 @@ def database(request: Request):
 
 
 def current_user(request: Request, db: Session = Depends(database)) -> uuid.UUID:
+    if getattr(request.state, "studio_actor", None) is not None:
+        from .shared_media import delegate
+        return delegate(request, db, request.state.studio_actor)
     token = request.cookies.get(COOKIE, "")
     if not token:
         raise HTTPException(401)

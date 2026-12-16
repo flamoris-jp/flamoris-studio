@@ -303,7 +303,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
     mount_speech(app, view, set_status)
     mount_music(app, view, set_status)
     mount_native_music(app, view, set_status)
-    mount_video(app, view, set_status)
+    video_submit = mount_video(app, view, set_status)
     mount_video_postprocess(app, view, set_status)
     mount_voice(app, view, set_status)
 
@@ -1203,6 +1203,8 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
             headers["Content-Disposition"] = f'attachment; filename="{filename(asset.display_name)}"'
         return Response(data, media_type=mime, headers=headers)
 
+    from .shared_media import mount_media
+    mount_media(app, NanoRequest, submit, video_submit, result, new_input, InputCreate)
     dist = os.getenv("STUDIO_WEB_DIST")
     if dist and os.path.isdir(dist):
         app.mount("/", StaticFiles(directory=dist, html=True), name="web")

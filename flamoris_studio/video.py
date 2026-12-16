@@ -205,3 +205,4 @@ def mount_video(app, view, set_status):
         return view(execution, db)
 
     app.include_router(router)
+    return submit
