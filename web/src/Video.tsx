@@ -159,7 +159,7 @@ export default function Video({ csrf, accountKey, execution, onExecution, author
     return () => { live = false; clearInterval(timer) }
   }, [execution?.id, execution?.state])
   return <section className="workbench">
-    <MediaStage active={visible} kind="video" execution={execution}>
+    <MediaStage csrf={csrf} active={visible} kind="video" execution={execution}>
     {execution && <div className="job-status"><strong>生成状況</strong><span className="badge">{execution.state.replaceAll('_', ' ')}</span>
       {execution.state === 'busy' && <p>The generation service is busy; no new generation was accepted.</p>}
       {['unknown', 'submission_unknown'].includes(execution.state) && <p>The generation outcome is uncertain. No automatic resubmission was made.</p>}

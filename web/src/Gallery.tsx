@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { api, HTTPFailure, type Asset, type AssetDetail, type AssetKind, type ImageSettings } from './api'
+import { useLinkedResults } from './useLinkedResults'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, type Asset, type AssetDetail, type AssetKind, type ImageSettings } from './api'
 
 const kinds: [AssetKind, string][] = [['all', 'All'], ['image', 'Image'], ['video', 'Video'], ['music', 'Music'], ['speech', 'Speech'], ['other', 'Other files']]
 
@@ -75,11 +76,12 @@ export default function Gallery({ csrf, onUseSettings }: { csrf: string; onUseSe
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
   const [failures, setFailures] = useState<string[]>([])
-  const [canImport, setCanImport] = useState(false)
   const [externalJob, setExternalJob] = useState('')
   const [kind, setKind] = useState<AssetKind>('all')
-  const [syncError, setSyncError] = useState('')
-  const cursor = useRef(0)
+  const synced = useCallback((page: Awaited<ReturnType<typeof api.assets>>) => {
+    setItems(page.items); setNextOffset(page.nextOffset); setSelected([])
+  }, [])
+  const { canImport, syncError } = useLinkedResults(csrf, kind, true, working, synced)
   const revision = useRef(0)
   const detailRequest = useRef(0)
 
@@ -92,43 +94,6 @@ export default function Gallery({ csrf, onUseSettings }: { csrf: string; onUseSe
       .finally(() => { if (current) setLoading(false) })
     return () => { current = false; revision.current += 1; detailRequest.current += 1 }
   }, [kind])
-  useEffect(() => {
-    let current = true
-    cursor.current = 0
-    api.externalImportAvailability().then(value => { if (current) setCanImport(value.available === true) })
-      .catch(() => { if (current) setCanImport(false) })
-    return () => { current = false }
-  }, [csrf])
-  useEffect(() => {
-    if (!canImport || working) return
-    const controller = new AbortController()
-    let timer: number | undefined
-    async function sync() {
-      let delay = 15000
-      try {
-        if (document.visibilityState === 'visible') {
-          const response = await api.syncExternal(cursor.current, csrf, controller.signal)
-          if (controller.signal.aborted) return
-          cursor.current = response.nextCursor
-          if (response.hasMore) delay = 1000
-          setSyncError('')
-          if (response.imported > 0) {
-            const page = await api.assets(0, kind)
-            if (controller.signal.aborted) return
-            setItems(page.items); setNextOffset(page.nextOffset); setSelected([])
-          }
-        }
-      } catch (e) {
-        if (controller.signal.aborted) return
-        setSyncError('Could not sync external results. Your saved Assets are still available.')
-        if (e instanceof HTTPFailure && [401, 403, 404].includes(e.status)) return
-        delay = 30000
-      }
-      if (!controller.signal.aborted) timer = window.setTimeout(sync, delay)
-    }
-    void sync()
-    return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [canImport, csrf, kind, working])
   const closeDetail = () => { detailRequest.current += 1; setDetail(null) }
   const toggle = (id: string) => setSelected(old => old.includes(id) ? old.filter(x => x !== id) : [...old, id])
   async function remove(ids: string[]) {

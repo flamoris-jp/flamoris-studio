@@ -197,9 +197,10 @@ def mount_video(app, view, set_status):
             execution.upstream_job_id = job["job_id"]
             set_status(db, execution, job["status"])
         except GatewayError as error:
+            job = None
             set_status(db, execution, "busy" if error.code == "busy" else "submission_unknown")
         access(request, db, user, route)
-        return view(execution, db)
+        return view(execution, db, job)
 
     @router.get("/requests/{request_id}")
     def request_status(request_id: uuid.UUID, db: Session = Depends(database), user: uuid.UUID = Depends(authenticated_user)):
