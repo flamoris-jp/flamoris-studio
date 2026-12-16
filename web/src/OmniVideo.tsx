@@ -18,7 +18,6 @@ export default function OmniVideo({ csrf, locked, send, onWorking, frameOffer, o
   const [seconds, setSeconds] = useState(3)
   const [aspect, setAspect] = useState('16:9')
   const [resolution, setResolution] = useState<keyof typeof rates>('720p')
-  const [confirmed, confirm] = useState(false)
   const [problem, report] = useState('')
   const [slots, setSlots] = useState<Record<string, Slot>>({})
   const roles = mode === 'text' ? [] : mode === 'references'
@@ -28,11 +27,9 @@ export default function OmniVideo({ csrf, locked, send, onWorking, frameOffer, o
   const attaching = useRef(false)
   const revision = useRef(0)
   useEffect(() => {
-    confirm(false)
     report('')
     return () => { revision.current++ }
   }, [frameOffer, csrf])
-  useEffect(() => { if (!active) confirm(false) }, [active])
   const working = importing || roles.some(role => slots[role]?.working)
   function update(role: string, changes: Slot) {
     setSlots(old => ({ ...old, [role]: { ...old[role], ...changes } }))
@@ -42,7 +39,7 @@ export default function OmniVideo({ csrf, locked, send, onWorking, frameOffer, o
     const version = revision.current
     const current = () => revision.current === version && authorized?.() !== false
     attaching.current = true
-    setImporting(true); onWorking(true); confirm(false); report('')
+    setImporting(true); onWorking(true); report('')
     try {
       const input = await api.createInput(frameOffer.id, csrf)
       if (!current()) return
@@ -62,22 +59,21 @@ export default function OmniVideo({ csrf, locked, send, onWorking, frameOffer, o
       if (current()) { setImporting(false); onWorking(false) }
     }
   }
-  return <form noValidate onSubmit={async event => {
-    event.preventDefault()
+  async function generate() {
     if (locked || working || !active || frameOffer || authorized?.() === false) return
-    if (!prompt.trim()) return report('Describe the scene and motion.')
+    if (!prompt.trim()) return report('シーンや動きを入力してください。')
     const ids = roles.filter(role => slots[role]?.id)
     if (ids.some(role => !slots[role]?.ready) ||
       (mode === 'references' ? !ids.length : ids.length !== roles.length)) {
-      return report('Choose the required images and wait for them to be ready.')
+      return report('必要な画像を選び、準備が完了してから生成してください。')
     }
-    if (!confirmed) return report('Review and confirm the Google transfer and charge.')
     const imageInputs: Record<string, string> = {}
     ids.forEach((role, i) => { imageInputs[mode === 'references' ? 'reference_' + i : role] = slots[role]!.id! })
-    report(''); confirm(false)
+    report('')
     await send({ workflowId: 'gemini-omni-1.2-flash', prompt, mode, duration: seconds,
       aspect_ratio: aspect, resolution, imageInputs, accept_google_charge: true })
-  }}>
+  }
+  return <form noValidate onSubmit={event => event.preventDefault()}>
     <h2>Gemini Omni Flash · 有料生成</h2>
     {frameOffer && <section aria-label="Use Image result">
       <img className="frame-offer" alt="" src={frameOffer.hasThumbnail ? frameOffer.thumbnailUrl : frameOffer.previewUrl} />
@@ -92,7 +88,7 @@ export default function OmniVideo({ csrf, locked, send, onWorking, frameOffer, o
       </div>
       {importing && <p role="status">Preparing the selected image…</p>}
     </section>}
-    <fieldset disabled={locked || Boolean(frameOffer)} onChange={() => confirm(false)}>
+    <fieldset disabled={locked || Boolean(frameOffer)}>
       <label>素材<select value={mode} disabled={working} onChange={e => {
         const next = e.target.value as Mode
         setMode(next); report('')
@@ -103,7 +99,7 @@ export default function OmniVideo({ csrf, locked, send, onWorking, frameOffer, o
         help={mode === 'references' ? 'Select one to four images for appearance and style.' : 'Frame placement is guided by the prompt.'}
         disabled={locked || (working && !slots[role]?.working)} inputId={slots[role]?.id}
         onAvailability={ready => update(role, { ready })}
-        onChange={id => { update(role, { id, ready: false }); confirm(false) }}
+        onChange={id => { update(role, { id, ready: false }) }}
         onBusy={value => { update(role, { working: value }); onWorking(value) }} />)}
       <label>動き・カメラ・音の指示<textarea rows={4} placeholder="例　振り返る人物にゆっくり寄っていく" maxLength={4000} value={prompt} onChange={e => setPrompt(e.target.value)} /></label>
       <div className="row">
@@ -119,9 +115,7 @@ export default function OmniVideo({ csrf, locked, send, onWorking, frameOffer, o
       </div>
     </fieldset>
     <p>出力の目安は1本 USD {(rates[resolution] * seconds).toFixed(3)}。入力などの料金は別途かかる場合があります。動画はダウンロード用にGoogle Filesで一時保管されます。送信後は取り消せません。</p>
-    <label><input type="checkbox" checked={confirmed} disabled={locked || working}
-      onChange={e => confirm(e.target.checked)} /> 指示と選んだ画像をGoogleに送り、今回の動画生成の料金を支払うことに同意します。</label>
     {problem && <p role="alert">{problem}</p>}
-    <button className="primary" disabled={locked || working || Boolean(frameOffer)}>Googleで生成する</button>
+    <button type="button" className="primary" disabled={!active || locked || working || Boolean(frameOffer)} onClick={generate}>Googleで有料生成</button>
   </form>
 }

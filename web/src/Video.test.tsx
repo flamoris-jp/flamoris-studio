@@ -201,24 +201,24 @@ test('LTX accepts its own 8n+1 frame grid and rejects other geometry', () => {
   }
 })
 
-test('Omni is usable without a local workflow and sends only after confirmation', async () => {
+test('Omni is usable without a local workflow and sends only on the paid action', async () => {
   vi.mocked(api.videoDiscovery).mockResolvedValue({ omni: true, available: false, workflows: [], managedInputReady: false })
   const send = vi.spyOn(api, 'videoSubmit').mockResolvedValue(queued)
   await show()
   await act(async () => button('Gemini Omni Flash').click())
-  const action = button('Googleで生成する')
+  const action = button('Googleで有料生成')
   const form = action.closest('form')!
   await change(form.querySelector('textarea')!, 'Slow pan')
-  await act(async () => action.click())
+  expect(form.querySelector('input[type=checkbox]')).toBeNull()
+  await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
   expect(send).not.toHaveBeenCalled()
-  await act(async () => form.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
   await act(async () => action.click())
   expect(send).toHaveBeenCalledOnce()
   expect(send.mock.calls[0][0]).toMatchObject({ workflowId: 'gemini-omni-1.2-flash', prompt: 'Slow pan',
     duration: 3, mode: 'text', imageInputs: {}, accept_google_charge: true })
 })
 
-test('Image results can become ordered Omni frames without a Google submission or inherited consent', async () => {
+test('Image results can become ordered Omni frames without automatically requesting generation', async () => {
   vi.mocked(api.videoDiscovery).mockResolvedValue({ omni: true, available: false, workflows: [], managedInputReady: true })
   const send = vi.spyOn(api, 'videoSubmit').mockResolvedValue(queued)
   const create = vi.spyOn(api, 'createInput').mockImplementation(async id => ({
@@ -237,14 +237,10 @@ test('Image results can become ordered Omni frames without a Google submission o
   }
   await act(async () => root.render(<Editor />))
   await act(async () => button('Gemini Omni Flash').click())
-  const generate = button('Googleで生成する')
+  const generate = button('Googleで有料生成')
   const form = generate.closest('form')!
   await change(form.querySelector('textarea')!, 'Slow pan')
-  const consent = form.querySelector<HTMLInputElement>('input[type=checkbox]')!
-  await act(async () => consent.click())
-  expect(consent.checked).toBe(true)
   await act(async () => button('Use first').click())
-  expect(consent.checked).toBe(false)
   expect(generate.disabled).toBe(true)
   expect(create).not.toHaveBeenCalled()
   await act(async () => button('開始画像にする').click())
@@ -259,10 +255,8 @@ test('Image results can become ordered Omni frames without a Google submission o
   expect(form.textContent).toContain('No video was requested')
   expect(button('開始画像を変更')).toBeTruthy()
   await act(async () => button('終了画像にする').click())
-  await act(async () => generate.click())
   expect(send).not.toHaveBeenCalled()
   expect(sessionStorage.length).toBe(0)
-  await act(async () => consent.click())
   await act(async () => generate.click())
   expect(send).toHaveBeenCalledTimes(1)
   expect(send.mock.calls[0][0]).toMatchObject({ mode: 'frames', prompt: 'Slow pan',
