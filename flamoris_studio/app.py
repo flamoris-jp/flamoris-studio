@@ -88,6 +88,7 @@ class Lora(BaseModel):
 
 
 class NanoRequest(BaseModel):
+    direction: dict | None = Field(default=None, exclude=True)
     model_config = ConfigDict(extra="forbid")
     workflowId: Literal["nano-banana-3"]
     prompt: str = Field(min_length=1, max_length=4000, pattern=r"\S")
@@ -661,6 +662,8 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
         return await dispatch_image(request, db, user_id, route, selected, values, parameters, reference_rows)
 
     async def nano_submit(input, request, db, user_id, route):
+        from .media_directions import checked_direction
+        input = checked_direction(input)
         rows = {}
         for i, handle in enumerate(input.references):
             row = owned_input(db, handle, user_id)

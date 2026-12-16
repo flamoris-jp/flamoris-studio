@@ -31,6 +31,7 @@ class VideoSubmission(BaseModel):
 
 
 class OmniSubmission(BaseModel):
+    direction: dict | None = Field(default=None, exclude=True)
     model_config = ConfigDict(extra="forbid")
     requestId: uuid.UUID
     workflowId: Literal["gemini-omni-1.2-flash"]
@@ -92,6 +93,9 @@ def mount_video(app, view, set_status):
 
     @router.post("/jobs", status_code=201)
     async def submit(input: VideoSubmission | OmniSubmission, request: Request, db: Session = Depends(database), user: uuid.UUID = Depends(authenticated_user)):
+        if isinstance(input, OmniSubmission):
+            from .media_directions import checked_direction
+            input = checked_direction(input)
         original = input.model_dump(mode="json", exclude={"requestId"})
         if isinstance(input, OmniSubmission):
             if not input.silent:

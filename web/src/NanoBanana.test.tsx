@@ -75,6 +75,7 @@ test('Image navigation retains the in-memory Nano draft and only the paid action
   await act(async () => generate().click())
   expect(submit).toHaveBeenCalledOnce()
   expect(submit).toHaveBeenCalledWith({
+    direction: { kind: 'image', mode: 'normal', aspect: '9:16', resolution: '4K', transparent: true, prompt: 'A moonlit arch', images: [{ id: input.id }] },
     workflowId: 'nano-banana-3', prompt: 'A moonlit arch', references: [input.id],
     image_size: '4K', aspect_ratio: '9:16', transparent: true, accept_google_charge: true,
   })
@@ -101,4 +102,28 @@ test('layer mode sends one image and requires a paid button click',async()=>{
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({
     layers:true, transparent:false,references:[input.id],prompt:expect.stringContaining('3 to 6')
   }))
+})
+
+test('shared drafts save managed references, restore settings, and do not trigger generation', async () => {
+  const call = vi.spyOn(api, 'sharedMedia').mockImplementation(async (action) => {
+    if (action === 'save') return {id:'shared'}
+    if (action === 'list') return {items:[]}
+    return {draft:{kind:'image',mode:'normal',aspect:'16:9',resolution:'2K',prompt:'From MCP',images:[{id:input.id,name:'湖',role:'背景'}]}}
+  })
+  await prepare()
+  const title = host.querySelector<HTMLInputElement>('[aria-label="共有する下書きの名前"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(title,'湖')
+    title.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  const press = (name:string) => act(async () => {
+    Array.from(host.querySelectorAll('button')).find(b => b.textContent?.includes(name))!.click()
+  })
+  await press('下書きを共有')
+  expect(call).toHaveBeenCalledWith('save',expect.objectContaining({draft: expect.objectContaining({images:[{id:input.id}]})}),'csrf')
+  expect(JSON.stringify(call.mock.calls)).not.toContain('base64')
+  await press('湖 を開く')
+  expect(prompt().value).toBe('From MCP')
+  expect(host.textContent).toContain('【湖】')
+  expect(submit).not.toHaveBeenCalled()
 })

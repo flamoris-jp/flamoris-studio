@@ -161,3 +161,115 @@ def test_shared_account_preview_and_submission(clients, monkeypatch):
         == 200
     )
     assert web(a, ca, "list", kind="video").json()["items"][0]["name"] == "Take 2"
+
+
+def test_files_to_motion_draft_and_browser_equivalence(clients, monkeypatch):
+    import time
+    from flamoris_studio import files_media
+    from flamoris_studio.media_directions import Draft, checked_direction
+    from flamoris_studio.app import NanoRequest
+
+    a, b, gateway, factory = clients
+    ca = register(a, "motion@example.test")
+    with factory() as db:
+        uid = str(db.scalar(select(User.id)))
+    actor = {"issuer": "hub", "subject": "maker"}
+    token = "t" * 44
+    for k, v in {
+        "STUDIO_MEDIA_TOKEN": token,
+        "STUDIO_MEDIA_USERS": json.dumps([uid]),
+        "STUDIO_EXTERNAL_BINDINGS": json.dumps([{"user_id": uid, **actor}]),
+        "STUDIO_GENERATION_ENDPOINT": "https://generation.example/api/v1/generation",
+        "STUDIO_GENERATION_TOKEN": "z" * 40,
+        "STUDIO_VIDEO_POSTPROCESS_ENABLED": "true",
+        "STUDIO_FILES_ORIGIN": "https://files.example",
+        "STUDIO_FILES_TOKEN": "f" * 40,
+        "STUDIO_FILES_FOLDERS": json.dumps(
+            {uid: {"root_id": "assets", "prefix": "shots"}}
+        ),
+    }.items():
+        monkeypatch.setenv(k, v)
+
+    def call(action, **payload):
+        return b.post(
+            INTERNAL,
+            headers={"Authorization": "Bearer " + token},
+            json={"actor": actor, "action": action, "payload": payload},
+        )
+
+    blobs = {
+        "shots/start.png": gateway.image,
+        "shots/doll.mp4": b"private motion fixture",
+    }
+    seen = []
+
+    async def read(client, key, source):
+        seen.append(source.path)
+        return blobs[source.path]
+
+    async def upload(key, data, mime):
+        return {
+            "input_id": key,
+            "source_asset_id": None,
+            "media_kind": mime.split("/")[0],
+            "mime_type": mime,
+            "size_bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "created_at": time.time(),
+            "expires_at": time.time() + 3600,
+        }
+
+    monkeypatch.setattr(files_media, "download", read)
+    gateway.upload_input = upload
+    refs = []
+    for path, data in blobs.items():
+        digest = "sha256:" + hashlib.sha256(data).hexdigest()
+        payload = dict(
+            root_id="assets",
+            path=path,
+            size_bytes=len(data),
+            revision=digest,
+            sha256=digest,
+        )
+        assert (
+            call("files", **{**payload, "path": "shots/../private.png"}).status_code
+            == 403
+        )
+        item = call("files", **payload)
+        assert item.status_code == 200, item.text
+        assert set(item.json()) == {"id", "name", "size_bytes", "sha256", "mime_type"}
+        assert item.json()["sha256"] == digest and data not in item.content
+        refs.append(item.json()["id"])
+    assert seen == list(blobs)
+    draft = {
+        "kind": "video",
+        "mode": "motion",
+        "prompt": "【湖】を背景に【Doll】の動きで踊る。",
+        "aspect": "16:9",
+        "resolution": "720p",
+        "duration": 5,
+        "silent": True,
+        "images": [{"id": refs[0], "name": "湖", "role": "背景"}],
+        "clip": {"id": refs[1], "name": "Doll"},
+    }
+    key = call("save", name="Motion", draft=draft).json()["id"]
+    preview = call("preview", id=key).json()["preview"]
+    assert (
+        "Video = 【Doll】" in preview["text"]
+        and "Image 1 = 【湖】 — environment and lighting" in preview["text"]
+    )
+    assert preview["output_micro_usd"] == [350000, 350000]
+    web = a.post(
+        "/api/generation/media",
+        headers={"X-CSRF-TOKEN": ca},
+        json={"action": "get", "payload": {"id": key}},
+    )
+    model, check = Draft.model_validate(web.json()["draft"]).compile(
+        uuid.UUID(key), NanoRequest
+    )
+    assert check == preview
+    assert (
+        checked_direction(model.model_copy(update={"direction": draft})).model_dump()
+        == model.model_dump()
+    )
+    assert gateway.submit_count == 0

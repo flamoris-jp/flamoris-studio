@@ -175,3 +175,25 @@ class Draft(Strict):
             ).encode()
         ).hexdigest()
         return model, preview
+
+
+def checked_direction(model):
+    """Require local previews to agree with the shared compiler before charging."""
+    from fastapi import HTTPException
+
+    if model.direction is None:
+        return model
+    try:
+        draft = Draft.model_validate(model.direction)
+        if (draft.kind == "video") != isinstance(model, OmniSubmission):
+            raise ValueError()
+        compiled, _ = draft.compile(
+            getattr(model, "requestId", uuid.UUID(int=0)), type(model)
+        )
+        if compiled.model_dump() != model.model_dump():
+            raise ValueError()
+        return compiled
+    except ValueError:
+        raise HTTPException(
+            422, "Media settings or prompt changed. Refresh the draft."
+        ) from None

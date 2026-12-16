@@ -1,3 +1,4 @@
+import SharedMedia, { sources, type Draft } from './SharedMedia'
 import { api } from './api'
 import {
   labels,
@@ -87,6 +88,22 @@ export default function NanoBanana({
       prepare(false)
     }
   }
+
+  const draft: Draft = {
+    kind: 'image',
+    prompt,
+    aspect,
+    resolution: size,
+    mode,
+    transparent: layers ? false : transparent,
+    images: sources(slots),
+  }
+  function restore(d: Draft) {
+    apply(d)
+    setMode(d.mode)
+    setSlots(d.images.length ? d.images.map((x) => ({ ...x, ready: false })) : [{}])
+    report('')
+  }
   function apply(v: Partial<Settings>) {
     const names = safeLabels(v.labels)
     if (names.length && !masked)
@@ -122,6 +139,7 @@ export default function NanoBanana({
     try {
       await submit({
         workflowId: 'nano-banana-3',
+        direction: draft,
         prompt: direction.text,
         ...(masked ? { mask_edit: true } : {}),
         image_size: size,
@@ -273,6 +291,7 @@ export default function NanoBanana({
             ＋ 参照画像を追加
           </button>
         )}
+        <SharedMedia active={active} locked={locked || !!offer} csrf={csrf} draft={draft} restore={restore} />
         <DirectionTools
           active={active}
           apply={apply}

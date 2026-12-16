@@ -1,3 +1,4 @@
+import SharedMedia, { sources, type Draft } from './SharedMedia'
 import {
   labels,
   safeLabels,
@@ -72,7 +73,7 @@ export default function OmniVideo({
   const materials = roles.map((r) => slots[r] ?? {})
   const named = needsClip && clip ? [...materials, { id: clip.id, name: videoName }] : materials
   const direction = compose(prompt, materials)
-  const clipLine = needsClip && clip && videoName ? 'Video = 【' + videoName + '】' : ''
+  const clipLine = needsClip && clip && videoName.trim() ? 'Video = 【' + videoName.trim() + '】' : ''
   const issue = compose(prompt, named).issue
   const instructions = [clipLine, direction.text].filter(Boolean).join('\n')
   const prefix = {
@@ -204,6 +205,31 @@ export default function OmniVideo({
       }
     }
   }
+
+  const draft: Draft = {
+    kind: 'video',
+    mode,
+    aspect,
+    prompt,
+    resolution,
+    duration: seconds,
+    silent,
+    images: sources(materials),
+    clip: needsClip && clip ? { id: clip.id, name: videoName.trim() } : undefined,
+  }
+  function restore(d: Draft) {
+    apply(d)
+    const keys =
+      d.mode === 'frames'
+        ? ['start_image', 'end_image']
+        : d.mode === 'start'
+          ? ['start_image']
+          : d.images.map((_, i) => 'reference_' + i)
+    setSlots(Object.fromEntries(d.images.map((x, i) => [keys[i], { ...x, ready: false }])))
+    setClip(d.clip?.id ? { id: d.clip.id, label: d.clip.name || '参照動画' } : undefined)
+    setVideoName(d.clip?.name ?? '参照動画')
+    report('')
+  }
   async function generate() {
     if (locked || working || !active || frameOffer || authorized?.() === false) return
     if (offer) return
@@ -228,6 +254,7 @@ export default function OmniVideo({
     report('')
     await send({
       workflowId: 'gemini-omni-1.2-flash',
+      direction: draft,
       prompt: instructions,
       mode,
       duration: seconds,
@@ -413,6 +440,13 @@ export default function OmniVideo({
           {silent ? '無音で保存 ✓' : '無音で保存'}
         </button>
       </fieldset>
+      <SharedMedia
+        active={active}
+        locked={locked || working || !!offer || !!frameOffer}
+        csrf={csrf}
+        draft={draft}
+        restore={restore}
+      />
       <DirectionTools
         active={active}
         apply={apply}
