@@ -1,10 +1,12 @@
+import { useLinkedResults } from './useLinkedResults'
 import { Brush, StageTools } from './StageTools'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, imageUploadTypes, type Execution, type Asset } from './api'
 import { ResultPreview } from './Gallery'
 import './creative.css'
 
-export function MediaStage({ kind, active, execution, actions, details, children }: {
+export function MediaStage({ csrf, kind, active, execution, actions, details, children }: {
+  csrf: string
   kind: 'image' | 'video'; active: boolean; execution: Execution | null
   details?: (asset: Asset) => ReactNode
   actions?: (asset: Asset) => ReactNode; children?: ReactNode
@@ -18,14 +20,23 @@ export function MediaStage({ kind, active, execution, actions, details, children
   const [expanded, setExpanded] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const stage = useRef<HTMLDivElement>(null)
+  const historyVersion = useRef(0)
+  const synced = useCallback((page: Awaited<ReturnType<typeof api.assets>>) => {
+    historyVersion.current++
+    setRecent(page.items)
+    setLoading(false)
+    setError(false)
+  }, [])
+  const { syncError } = useLinkedResults(csrf, kind, active, false, synced)
   const result = execution?.state === 'completed' ? execution.id : undefined
   useEffect(() => {
     if (!active) return
+    const version = ++historyVersion.current
     let live = true
     setLoading(true); setError(false)
-    api.assets(0, kind).then(page => { if (live) setRecent(page.items) })
-      .catch(() => { if (live) setError(true) })
-      .finally(() => { if (live) setLoading(false) })
+    api.assets(0, kind).then(page => { if (live && version === historyVersion.current) setRecent(page.items) })
+      .catch(() => { if (live && version === historyVersion.current) setError(true) })
+      .finally(() => { if (live && version === historyVersion.current) setLoading(false) })
     return () => { live = false }
   }, [active, kind, result, refresh])
   const outputs = result ? execution!.assets : []
@@ -43,7 +54,17 @@ export function MediaStage({ kind, active, execution, actions, details, children
     {other && <span>{a === other ? 'A' : 'B'}</span>}
   </div>
   const title = kind === 'image' ? 'Image' : 'Video'
+  const failure = execution?.state === 'failed' && execution.category === kind ? execution.googleFailure : undefined
   return <section className="artboard" aria-label={title + ' preview'}>
+    {failure && <p role="alert">Googleで生成できませんでした。{({
+      gemini_400: '入力内容や生成設定を確認してください。',
+      gemini_401: 'APIの認証を確認してください。',
+      gemini_403: 'モデルの利用権限を確認してください。',
+      gemini_404: 'モデルまたは参照素材が見つかりません。',
+      gemini_413: '参照素材のサイズを小さくしてください。',
+      gemini_422: '入力形式を確認してください。',
+      gemini_429: '利用枠やリクエスト頻度を確認してください。',
+    } as Record<string, string>)[failure.code]}（{failure.code}{failure.reason && ' · ' + failure.reason}）</p>}
     <div className="stage-tools"><strong>{title} <i>Studio</i></strong>
       {kind === 'image' && items.length > 1 && <button type="button" aria-pressed={!!other} onClick={() => {
         if (other) setCompare(undefined)
@@ -66,7 +87,7 @@ export function MediaStage({ kind, active, execution, actions, details, children
       </div>}
     </div>
     {current && <div className="stage-info">
-      <div><b title={current.displayName}>{current.displayName}</b>
+      <div><b title={current.displayName}>{current.displayName}</b>{current.origin === 'external' && <small> · MCP</small>}
         <small>{current.width && current.height ? current.width + ' × ' + current.height + '  ·  ' : ''}{current.mimeType.split('/')[1].toUpperCase()}</small></div>
       {actions?.(current)}
       <a href={current.downloadUrl} download>↓ 保存</a>
@@ -79,6 +100,7 @@ export function MediaStage({ kind, active, execution, actions, details, children
     <div className="stage-history"><b>最近の作品</b><small>{other ? '比較する B を選択' : 'プレビューを切り替え'}</small>
       <button type="button" aria-label="最近の作品を更新" disabled={loading} onClick={() => reload(v=>v+1)}>↻</button>
     </div>
+    {syncError && <p role="status">MCPの作品を同期できませんでした。保存済みの履歴は引き続き使えます。</p>}
     {error && <p role="alert">履歴を読み込めませんでした。更新ボタンで再度お試しください。</p>}
     <div className="stage-strip">
       {items.map((item,i) => <button key={item.id} type="button" title={item.displayName} aria-label={item.displayName}
@@ -86,6 +108,7 @@ export function MediaStage({ kind, active, execution, actions, details, children
         onClick={() => pick({id:item.id,result})}>
         {item.hasThumbnail ? <img loading="lazy" alt="" src={item.thumbnailUrl}/> :
           <span>{kind === 'image' ? '画像' : '▷'} {i+1}<br/>{item.displayName.slice(-14)}</span>}
+        {item.origin === 'external' && !other && <em>MCP</em>}
         {other && (item.id === other.id || current.id === item.id) && <em>{item.id === other.id ? 'A' : 'B'}</em>}
       </button>)}
       {!loading && !items.length && !error && <small>作品を生成すると、ここから見返せます。</small>}

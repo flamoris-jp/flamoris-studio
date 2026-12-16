@@ -98,3 +98,15 @@ def test_preview_releases_execution_lock_before_read(clients):
     gateway.content = content
     assert a.get(asset["previewUrl"]).status_code == 200
     assert reads == [key]
+
+
+def test_google_failure_only_relays_known_categories():
+    from flamoris_studio.app import google_failure
+
+    error = {"code": "gemini_400", "reason": "invalid_argument", "message": "private prompt"}
+    job = {"status": "failed", "error": error}
+    assert google_failure(job) == {"googleFailure": {"code": "gemini_400", "reason": "invalid_argument"}}
+    error["reason"] = "private prompt"
+    assert google_failure(job)["googleFailure"]["reason"] is None
+    error["code"] = "private prompt"
+    assert google_failure(job) == {}

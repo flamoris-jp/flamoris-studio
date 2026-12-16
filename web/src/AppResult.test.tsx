@@ -3,6 +3,7 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
+import { MediaStage } from './MediaStage'
 import { api, type Asset } from './api'
 
 let root: Root, host: HTMLDivElement
@@ -287,4 +288,21 @@ test('Nano Banana stays selectable while local discovery is pending or failed', 
   expect(button('Googleで有料生成').disabled).toBe(false)
   expect(check).toHaveBeenCalledTimes(2)
   expect(submit).not.toHaveBeenCalled()
+})
+
+test.each(['image', 'video'] as const)('syncs linked %s in the active editor only', async kind => {
+  vi.spyOn(api, 'externalImportAvailability').mockResolvedValue({ available: true })
+  const sync = vi.spyOn(api, 'syncExternal').mockResolvedValue({ imported: 1, nextCursor: 1, hasMore: false })
+  const linked: Asset = { ...asset, origin: 'external', mediaKind: kind,
+    mimeType: kind === 'video' ? 'video/mp4' : 'image/png', displayName: 'linked-' + kind }
+  vi.mocked(api.assets).mockResolvedValueOnce({ items: [], nextOffset: null })
+    .mockResolvedValue({ items: [linked], nextOffset: null })
+  const editor = (active: boolean) => <MediaStage kind={kind} active={active} csrf="csrf" execution={null}>Controls</MediaStage>
+  await act(async () => root.render(editor(false)))
+  expect(sync).not.toHaveBeenCalled()
+  await act(async () => root.render(editor(true)))
+  expect(sync).toHaveBeenCalledTimes(1)
+  expect(api.assets).toHaveBeenLastCalledWith(0, kind)
+  expect(host.textContent).toContain('MCP')
+  expect(host.textContent).toContain(linked.displayName)
 })

@@ -232,11 +232,26 @@ def asset_view(asset: Asset, category: str | None = None) -> dict:
             "downloadUrl": f"{prefix}/download"}
 
 
-def view(execution: Execution, db: Session):
+def google_failure(job):
+    error = job.get("error") if isinstance(job, dict) else None
+    if not isinstance(error, dict) or job.get("status") != "failed":
+        return {}
+    code = error.get("code")
+    if code not in ("gemini_400", "gemini_401", "gemini_403", "gemini_404",
+                    "gemini_413", "gemini_422", "gemini_429"):
+        return {}
+    reason = error.get("reason")
+    if reason not in ("invalid_argument", "permission_denied", "not_found", "unauthenticated",
+                      "resource_exhausted", "failed_precondition", "out_of_range"):
+        reason = None
+    return {"googleFailure": {"code": code, "reason": reason}}
+
+
+def view(execution: Execution, db: Session, job=None):
     assets = db.scalars(select(Asset).where(Asset.execution_id == execution.id,
                                             Asset.user_id == execution.user_id,
                                             Asset.availability != "deleted").order_by(Asset.created_at)).all()
-    return {"id": str(execution.id), "state": execution.last_known_status,
+    return {**google_failure(job), "id": str(execution.id), "state": execution.last_known_status,
             "source": execution.source, "category": execution.category, "operation": execution.operation,
             "submittedAt": execution.submitted_at.isoformat(),
             "assets": [asset_view(asset) for asset in assets],
@@ -734,7 +749,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
             image_access(request, db, user_id, route)
             raise
         image_access(request, db, user_id, route)
-        return view(execution, db)
+        return view(execution, db, job)
 
     @app.post("/api/generation/image/jobs", status_code=201)
     async def submit(input: NanoRequest | DeclaredImageRequest | WorkflowImageRequest | ImageRequest, request: Request,
@@ -765,7 +780,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
             image_access(request, db, user_id, route)
             raise
         image_access(request, db, user_id, route)
-        return view(execution, db)
+        return view(execution, db, job)
 
     @app.get("/api/assets")
     def list_generated_assets(limit: int = Query(default=24, ge=1, le=48),
@@ -916,6 +931,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
             if current_user(request, db) != user_id:
                 raise HTTPException(401)
             set_status(db, execution, job["status"])
+            return view(execution, db, job)
         return view(execution, db)
 
     @app.get("/api/executions/{execution_id}/result")
@@ -933,7 +949,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
                 raise HTTPException(401)
             set_status(db, execution, job["status"])
             if job["status"] != "completed":
-                return view(execution, db)
+                return view(execution, db, job)
         if execution.upstream_job_id and db.get(ExternalImport, execution.upstream_job_id) is not None:
             # Imported completed outputs are an immutable catalog snapshot. An
             # upstream listing cannot silently add unverified assets later.

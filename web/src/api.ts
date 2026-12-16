@@ -22,7 +22,7 @@ export type ImageStyle = { id: string; name: string; positivePrompt: string; neg
 export type AssetDetail = Asset & { state: string; submittedAt: string; settings: Partial<ImageSettings>; referenceInput?: ManagedInput | null; referenceInputs?: Record<string, ManagedInput>; workflowAvailable?: boolean; attachments?: Asset[] }
 export type AssetPage = { items: Asset[]; nextOffset: number | null }
 export type Deletion = { results: { id: string; deleted: boolean; error?: string }[] }
-export type Execution = { id: string; state: string; submittedAt: string; assets: Asset[]; category?: string; operation?: string; warnings?: string[] }
+export type Execution = { googleFailure?: { code: string; reason?: string | null }; id: string; state: string; submittedAt: string; assets: Asset[]; category?: string; operation?: string; warnings?: string[] }
 export type VoiceInput = { sourceInputId: string; referenceInputId: string; mode: "speech" | "singing"; diffusion_steps: number; length_adjust: number; inference_cfg_rate: number; auto_f0_adjust: boolean; semi_tone_shift: number }
 export type SpeechInput = { text: string; caption: string; seconds: number | null; steps: number; seed: number | null; referenceInputId?: string; cfg_scale_speaker?: number; speaker_kv_scale?: number }
 

@@ -463,8 +463,7 @@ export default function OmniVideo({
       />
       <p>
         出力の目安は1本 USD {(rates[resolution] * seconds).toFixed(3)}
-        。入力などの料金は別途かかる場合があります。動画はダウンロード用にGoogle
-        Filesで一時保管されます。送信後は取り消せません。
+        。入力などの料金は別途かかる場合があります。動画の受け取りに必要なため、Google側に生成リクエストと応答が保存され、動画はGoogle Filesで一時保管されます。送信後は取り消せません。
       </p>
       {problem && <p role="alert">{problem}</p>}
       <button

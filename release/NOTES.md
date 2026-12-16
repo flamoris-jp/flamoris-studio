@@ -1,3 +1,3 @@
-# Studio 1.7.2
+# Studio 1.7.3
 
-Agent connects automatically when idle and switches when a model is selected. Connection errors stay in the Agent panel. No question or media generation is submitted during connection. No migration or setting change required.
+Sync verified external results while Image or Video is visible using the same account-bound import as Assets. Show safe Google rejection categories. Omni URI delivery uses Google interaction storage. No new grants or schema changes.
