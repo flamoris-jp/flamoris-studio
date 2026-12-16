@@ -66,3 +66,80 @@ condition generation or mix the audio into the exported file.
 
 Deploy the matching Generation Controller media tools before enabling these Studio
 changes. The existing generation confirmation remains the submission boundary.
+
+## Shared Studio media
+
+Image and Video have an explicit shared-draft panel alongside local presets.
+Saving creates an account-owned snapshot with ordered managed input IDs, names,
+roles, prompt and settings. It does not copy originals or grant permanent storage.
+Use an empty set of references for a reusable settings-only draft. Opening a draft
+replaces the editor state without starting a job. The panel shows the newest 50
+for that media kind. Local presets and unsaved edits stay on the device.
+If references have expired, reselect them or import a fresh Files snapshot.
+
+The signed Generation tool `studio.media` uses the private Studio HTTP endpoint.
+The ordinary Controller operations still exist. IDs from those operations are
+not Studio IDs. Use the shared action for Studio ownership, history and pricing.
+
+1. Call Files stat on a local file on the configured instance. Pass exactly
+   root_id, path, revision, sha256 and size_bytes in the files action payload.
+   Both digests include their sha256: prefix. Check the returned hash and size.
+   No URL, binary body, transfer credential or upload chunk goes in a tool call.
+   Use PNG, JPEG, WebP or MP4 up to 8 MiB each. Video constraints above apply.
+2. Use save with name and draft. Example payload with Studio input placeholders
+   (replace them with returned UUIDs before use):
+
+```json
+{
+  "name": "Lake shot",
+  "draft": {
+    "kind": "video",
+    "mode": "motion",
+    "images": [{"id": "<image UUID>", "name": "Lake", "role": "背景"}],
+    "clip": {"id": "<clip UUID>", "name": "Dance"},
+    "prompt": "Use the movement from 【Dance】 at 【Lake】.",
+    "aspect": "16:9",
+    "resolution": "720p",
+    "duration": 5,
+    "silent": true
+  }
+}
+```
+
+3. list takes kind, get and preview take id. For image edit or clean, order the
+   original first and mask second. Preview validates the references and returns
+   the expanded instructions, estimated output range in millionths of USD and a
+   digest. Estimates are output-only and do not include input costs.
+4. Only on explicit approval, submit the draft id, preview_digest and
+   accept_google_charge set to true. Each draft is claimed once before dispatch.
+   On interruption, inspect history by kind and result by executionId before
+   considering a new draft. History shows the 24 most recent executions per kind.
+   Reuse a result by passing its assetId to reuse. Results contain only metadata.
+   This never automatically pushes results to Files or deletes source files.
+
+### Operator setup
+
+- Apply Alembic revision 20261216_14. Install the paired Generation MCP build
+  with its matching Controller pin and the 26-tool Hub catalog. Refresh only
+  the tools in the private Hub configuration. Preserve existing signing and
+  client bindings. Confirm authenticated provenance before enabling access.
+- Keep POST /internal/v1/studio/media on a private HTTPS origin. Block public
+  ingress. Set FLAMORIS_STUDIO_MEDIA_ORIGIN in Generation MCP to the origin
+  without a path. Provision a distinct random service secret through the private
+  secret store as FLAMORIS_STUDIO_MEDIA_TOKEN there and STUDIO_MEDIA_TOKEN in
+  Studio. Never reuse the Controller, Hub, Google or Files credentials.
+- STUDIO_EXTERNAL_BINDINGS must map the signed issuer and subject to the account.
+  STUDIO_MEDIA_USERS is a JSON array of explicitly enabled Studio user UUIDs.
+  Enabling a binding gives that client access to that account's image/video
+  drafts, results and job submission. Enable only trusted personal identities.
+- Enable the Files direct binary transfer service on a private HTTPS origin.
+  Set STUDIO_FILES_ORIGIN to that origin, STUDIO_FILES_TOKEN to the private
+  service credential and STUDIO_FILES_FOLDERS to a per-user JSON map such as
+  `{"<Studio UUID>":{"root_id":"assets","prefix":"production/inbox"}}`.
+  Only descendants of that folder can be read. No arbitrary origins, peer
+  routing, redirects, automatic retries or fallback to conversation payloads.
+  Enable STUDIO_VIDEO_POSTPROCESS_ENABLED=true for video.
+- Before paid acceptance, test a small PNG and MP4 using files, save and
+  preview, verify both in the browser and test an unauthorized account.
+  Verify a changed revision fails. Disabling these grants stops new access
+  without deleting existing drafts, inputs, assets or original Files media.

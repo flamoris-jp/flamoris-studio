@@ -211,6 +211,7 @@ def test_files_to_motion_draft_and_browser_equivalence(clients, monkeypatch):
         return {
             "input_id": key,
             "source_asset_id": None,
+            "source_kind": "upload",
             "media_kind": mime.split("/")[0],
             "mime_type": mime,
             "size_bytes": len(data),
@@ -273,3 +274,34 @@ def test_files_to_motion_draft_and_browser_equivalence(clients, monkeypatch):
         == model.model_dump()
     )
     assert gateway.submit_count == 0
+
+
+def test_image_mask_and_layer_preview_contract():
+    from fastapi import HTTPException
+    from flamoris_studio.app import NanoRequest
+    from flamoris_studio.media_directions import Draft, checked_direction
+
+    base = {"id": str(uuid.uuid4()), "name": "湖", "role": "背景"}
+    mask = {"id": str(uuid.uuid4()), "name": "選択"}
+    value = {
+        "kind": "image",
+        "mode": "edit",
+        "images": [base, mask],
+        "resolution": "1K",
+        "aspect": "16:9",
+        "prompt": "【湖】に小舟を追加",
+    }
+    model, preview = Draft.model_validate(value).compile(uuid.uuid4(), NanoRequest)
+    assert model.mask_edit and preview["text"].startswith("Edit only the white area")
+    assert "Image 2 = 【選択】" in preview["text"]
+    assert (
+        checked_direction(model.model_copy(update={"direction": value})).prompt
+        == model.prompt
+    )
+    with pytest.raises(HTTPException):
+        checked_direction(
+            model.model_copy(update={"direction": value, "prompt": "changed"})
+        )
+    layers = {**value, "mode": "layers", "images": [base]}
+    model, preview = Draft.model_validate(layers).compile(uuid.uuid4(), NanoRequest)
+    assert model.layers and preview["output_micro_usd"] == [100800, 201600]
