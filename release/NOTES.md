@@ -1,3 +1,3 @@
-# Studio 1.7.3
+# Studio 1.7.4
 
-Sync verified external results while Image or Video is visible using the same account-bound import as Assets. Show safe Google rejection categories. Omni URI delivery uses Google interaction storage. No new grants or schema changes.
+Use upscaled 1080p for new Omni video drafts and requests with no explicit resolution. Keep saved resolutions, explicit lower resolutions, and Nano Banana image settings unchanged.
