@@ -24,13 +24,44 @@ class Source(BaseModel):
     size_bytes: int = Field(gt=0, le=MAX_UPLOAD_BYTES)
 
 
-def scope(user, source):
+def connection():
     origin = os.getenv("STUDIO_FILES_ORIGIN", "")
     key = os.getenv("STUDIO_FILES_TOKEN", "")
     if not re.fullmatch(
         r"https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?", origin
     ) or not re.fullmatch(r"[!-~]{32,512}", key):
         raise HTTPException(503)
+    return origin, key
+
+
+async def exchange_usage():
+    origin, key = connection()
+    try:
+        async with asyncio.timeout(6), httpx.AsyncClient(base_url=origin, trust_env=False, timeout=5) as client:
+            async with client.stream("GET", "/api/v1/exchange/usage", headers={
+                "Authorization": "Bearer " + key, "Accept-Encoding": "identity"
+            }) as response:
+                response.raise_for_status()
+                data = json.loads(await read_limited(response, 4096))
+        return usage_fields(data)
+    except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError):
+        raise HTTPException(503, "Files exchange unavailable") from None
+
+
+def usage_fields(data):
+    fields = ("active", "job_limit", "history", "reserved_bytes", "quota_bytes",
+              "free_bytes", "reserve_bytes", "file_bytes", "grace_seconds")
+    if any(type(data[k]) is not int or not 0 <= data[k] <= 2**53-1 for k in fields):
+        raise ValueError()
+    if data["blocked_by"] not in (None, "job_limit", "reserved_bytes", "disk_space"):
+        raise ValueError()
+    if type(data["automatic_copies"]) is not bool:
+        raise ValueError()
+    return {k: data[k] for k in (*fields, "blocked_by", "automatic_copies")}
+
+
+def scope(user, source):
+    origin, key = connection()
     folders = json.loads(os.getenv("STUDIO_FILES_FOLDERS", "{}"))
     folder = folders.get(str(user))
     parts = source.path.split("/")

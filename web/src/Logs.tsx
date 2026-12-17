@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type DiagnosticEvent, type DiagnosticQuery } from './api'
+import { api, type ExchangeUsage, type DiagnosticEvent, type DiagnosticQuery } from './api'
 
 export default function Logs({ initialRequestId = '' }: { initialRequestId?: string }) {
   const [requestId, setRequestId] = useState(initialRequestId)
@@ -32,6 +32,7 @@ export default function Logs({ initialRequestId = '' }: { initialRequestId?: str
   }, [query])
   return <section className="panel diagnostic-logs">
     <h2>Logs</h2>
+    {canViewAll && <ExchangeCapacity />}
     <p>Match an error reference to its request and service events. Times use your browser’s time zone. Retention: up to 7 days and the latest 5,000 events.</p>
     <form className="fields" onSubmit={event => {
       event.preventDefault()
@@ -55,5 +56,33 @@ export default function Logs({ initialRequestId = '' }: { initialRequestId?: str
       {!!item.exceptions?.length && <details><summary>Exception locations</summary>{item.exceptions.map((exception, index) => <div key={index}><strong>{exception.type}</strong><ul>{exception.frames.map((frame, i) => <li key={i}><code>{frame.file}:{frame.line} · {frame.function}</code></li>)}</ul></div>)}</details>}
     </article>)}
     {next !== null && <button disabled={busy} onClick={() => { void load({ ...query, before: next }, true) }}>Load older events</button>}
+  </section>
+}
+
+function ExchangeCapacity() {
+  const [usage, setUsage] = useState<ExchangeUsage | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  async function refresh() {
+    setBusy(true)
+    setFailed(false)
+    try { setUsage(await api.exchangeUsage()) }
+    catch { setUsage(null); setFailed(true) }
+    finally { setBusy(false) }
+  }
+  const size = (n: number) => (n / 2 ** 30).toFixed(2) + ' GiB'
+  const reasons = { job_limit: 'Job limit reached', reserved_bytes: 'Reservation limit reached', disk_space: 'Insufficient staging space' }
+  return <section aria-label="Dropbox exchange">
+    <div className="row"><h3>Dropbox exchange</h3>
+      <button type="button" disabled={busy} onClick={() => void refresh()}>{busy ? 'Checking…' : usage ? 'Refresh capacity' : 'Check capacity'}</button>
+    </div>
+    {failed && <p role="alert">Files exchange unavailable. Check the Files connection and version.</p>}
+    {usage && <div aria-live="polite">
+      <strong>{usage.blocked_by ? reasons[usage.blocked_by] : 'Ready for new transfers'}</strong>
+      <p>Active jobs {usage.active} / {usage.job_limit} · History {usage.history}</p>
+      <p>Reserved {size(usage.reserved_bytes)} / {size(usage.quota_bytes)} · Per new job {size(usage.file_bytes)}</p>
+      <p>Staging free {size(usage.free_bytes)} · Minimum free {size(usage.reserve_bytes)}</p>
+      <p>Eligible copies · {usage.automatic_copies ? 'Expire ' + usage.grace_seconds / 3600 + ' hours after receipt' : 'Automatic cleanup off'}</p>
+    </div>}
   </section>
 }

@@ -203,6 +203,7 @@ export type DiagnosticPage = { items: DiagnosticEvent[]; nextCursor: number | nu
 export type DiagnosticQuery = { requestId?: string; level?: string; component?: string; before?: number; scope?: string }
 export const api = {
   sharedMedia: <T>(action:string, payload:unknown, csrf:string) => post<T>("/api/generation/media",{action,payload},csrf),
+  exchangeUsage: () => request<ExchangeUsage>('/api/diagnostics/exchange'),
   logs: (query: DiagnosticQuery = {}) => request<DiagnosticPage>(`/api/diagnostics/logs?${new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined && value !== '').map(([key, value]) => [key, String(value)]))}`),
   reportDiagnostic: async (kind: 'network_failure' | 'script_error' | 'unhandled_rejection' | 'http_failure', csrf: string, status?: number) => {
     try {
@@ -299,4 +300,10 @@ export const api = {
   importExternal: (jobId: string, csrf: string) => post<Execution>('/api/generation/external-import', { jobId }, csrf),
   asset: (id: string) => request<AssetDetail>(`/api/assets/${encodeURIComponent(id)}`),
   deleteAssets: (ids: string[], csrf: string) => post<Deletion>('/api/assets/delete', { ids }, csrf),
+}
+
+export type ExchangeUsage = {
+  active: number; job_limit: number; history: number; reserved_bytes: number; quota_bytes: number
+  free_bytes: number; reserve_bytes: number; file_bytes: number; grace_seconds: number
+  automatic_copies: boolean; blocked_by: null | 'job_limit' | 'reserved_bytes' | 'disk_space'
 }

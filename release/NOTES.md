@@ -1,3 +1,5 @@
-# Studio 1.7.5
+# Studio 1.7.6
 
-Show a local wait review in Image, Video and Assets for linked accounts. Require explicit confirmation, CSRF and exact owner binding before releasing only a stranded Omni wait. Never cancel or resubmit a Google request. Requires Generation 2.2.5 for wait management.
+Diagnostics operators can inspect aggregate Dropbox exchange capacity in Logs.
+Requires Files 0.5.2 and the existing private STUDIO_FILES_ORIGIN and
+STUDIO_FILES_TOKEN. No file paths, job records or provider credentials reach the browser.
