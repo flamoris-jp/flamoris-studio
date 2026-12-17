@@ -223,3 +223,25 @@ def test_real_account_cookie_cannot_read_another_accounts_reference(authenticate
     assert a.get('/api/diagnostics/logs', params={'requestId': reference}).json()['items']
     assert b.get('/api/diagnostics/logs', params={'requestId': reference}).json()['items'] == []
     assert b.get('/api/diagnostics/logs?scope=all').status_code == 403
+
+
+def test_exchange_capacity_operator_and_filter(boundary, monkeypatch):
+    from flamoris_studio import files_media
+    app, identity, _ = boundary
+    client = TestClient(app)
+    path = '/api/diagnostics/exchange'
+    assert client.get(path).status_code == 403
+    monkeypatch.setenv('STUDIO_DIAGNOSTICS_OPERATORS', json.dumps([str(A)]))
+    data = dict(active=5, history=130, job_limit=128, reserved_bytes=4, quota_bytes=100,
+                free_bytes=100, reserve_bytes=2, file_bytes=10, automatic_copies=True,
+                blocked_by=None, grace_seconds=259200, secret='hidden')
+    async def usage():
+        return files_media.usage_fields(data)
+    monkeypatch.setattr(files_media, 'exchange_usage', usage)
+    response = client.get(path)
+    assert response.json()['active'] == 5 and 'hidden' not in response.text
+    assert 'no-store' in response.headers['cache-control']
+    with pytest.raises(ValueError):
+        files_media.usage_fields(dict(data, blocked_by='secret'))
+    monkeypatch.setattr(d, 'current_user', lambda request, db: B)
+    assert client.get(path).status_code == 403

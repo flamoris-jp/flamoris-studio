@@ -1,5 +1,6 @@
 # FLAMORIS Studio
 
+Version 1.7.6 adds Files exchange capacity under Logs for STUDIO_DIAGNOSTICS_OPERATORS. Configure STUDIO_FILES_ORIGIN and STUDIO_FILES_TOKEN as in docs/NANO_BANANA.md. Requires the private Files 0.5.2 GET /api/v1/exchange/usage route. Refresh to recheck local admission limits.
 Version 1.7.5 adds [optional Google image and video generation](docs/NANO_BANANA.md) in Image and Video. Pick a result as the start or end frame of a new clip. Assets and sign-in are shared.
 
 Version 1.5.2 removes the legacy YuE2 and SheetSage2 input forms from Music. Existing results remain accessible.

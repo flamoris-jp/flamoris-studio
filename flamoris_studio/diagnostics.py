@@ -253,6 +253,17 @@ def mount_diagnostics(app):
         status: int | None = Field(default=None, ge=400, le=599, strict=True)
         area: Literal["image", "video", "music", "speech", "assistant", "intelligence", "assets", "account", "other"] = "other"
 
+    @app.get("/api/diagnostics/exchange")
+    async def capacity(request: Request, db=Depends(database), user_id=Depends(authenticated_user)):
+        if not operator(user_id):
+            raise HTTPException(403)
+        from .files_media import exchange_usage
+        db.rollback()
+        usage = await exchange_usage()
+        if current_user(request, db) != user_id or not operator(user_id):
+            raise HTTPException(403)
+        return JSONResponse(usage, headers={"Cache-Control": "private, no-store"})
+
     @app.get("/api/diagnostics/logs")
     async def logs(request: Request, requestId: str | None = Query(default=None, pattern=r"^[a-f0-9]{32}$"),
                    level: Literal["WARNING", "ERROR"] | None = None,
