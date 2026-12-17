@@ -1,3 +1,4 @@
+import LocalWait from './LocalWait'
 import { StudioContext, type Direction, type Transfer } from './Direction'
 import NanoBanana from './NanoBanana'
 import { useEffect, useRef, useState } from 'react'
@@ -241,6 +242,8 @@ export default function App() {
     <div className="account-footer"><span>{session.userName}</span><button onClick={() => { setLogReference(''); setSection('Logs') }}>Logs</button><button onClick={() => setSection('Account')}>Account settings</button><button onClick={async () => { signingOut.current = true; try { await api.logout(session.csrfToken); accountEpoch.current += 1; try { sessionStorage.removeItem(`flamoris.speech.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.music.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.native-music.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.video.pending:${session.accountKey ?? session.userName ?? ''}`); sessionStorage.removeItem(`flamoris.voice.pending:${session.accountKey ?? session.userName ?? ''}`) } catch {} setGoogleImage(false); setForm(initialImageDraft()); setSpeechForm(initialSpeechDraft()); setSpeechExecution(null); setMusicExecution(null); setVideoExecution(null); setFrameOffer(null); setOffer(null); setCanOfferFrame(false); setVoiceExecution(null); setExecution(null); setResultSettings(null); setDiscovery(null); setBusy(false); setError(''); window.location.hash = ''; setSession(await api.session()) } catch { signingOut.current = false; setError('Could not sign out.') } }}>Sign out</button></div></aside>
     <main><header><div><span className="eyebrow">CREATIVE CONTROL PLANE</span><h1>{section}</h1></div></header>
     {diagnosticReference && section !== 'Logs' && <div className="diagnostic-notice" role="status">Error reference: <code>{diagnosticReference}</code> <button onClick={() => { setLogReference(diagnosticReference); setSection('Logs') }}>View logs</button><button aria-label="Dismiss error reference" onClick={() => setDiagnosticReference('')}>×</button></div>}
+    {(section === 'Image' || section === 'Video' || section === 'Assets') &&
+      <LocalWait key={JSON.stringify([session.accountKey ?? session.userName, section])} csrf={session.csrfToken} showCheck={section === 'Assets'} />}
     <StudioContext.Provider value={{current:director,account:session.accountKey??session.userName??'',offer,
       nano:nanoReady&&!busy,video:canOfferFrame,transfer:value=>{
         if(signingOut.current)return

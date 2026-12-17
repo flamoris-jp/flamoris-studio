@@ -6,6 +6,9 @@ import json
 import os
 import re
 import uuid
+from typing import Literal
+
+from fastapi.responses import JSONResponse
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -25,6 +28,10 @@ CATALOG_LOCK = 0x535445585445524E
 class ImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     jobId: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+class DetachRequest(ImportRequest):
+    confirm: Literal["local-only"]
 
 
 class SyncRequest(BaseModel):
@@ -149,6 +156,31 @@ def mount_external_import(app, view):
             return {"available": True}
         except HTTPException:
             return {"available": False}
+
+    @router.get("/wait")
+    async def wait(request: Request, db: Session = Depends(database),
+                   user: uuid.UUID = Depends(authenticated_user)):
+        binding = configured_binding(user)
+        db.rollback()
+        data = await app.state.gateway.external_wait(binding[0])
+        reauthorize(request, db, user, binding)
+        if (type(data) is not dict or set(data) != {"wait"} or
+                data["wait"] is not None and (type(data["wait"]) is not str or
+                not re.fullmatch(r"[a-f0-9]{32}", data["wait"]))):
+            raise GatewayError("validation")
+        return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
+
+    @router.post("/detach")
+    async def detach(input: DetachRequest, request: Request, db: Session = Depends(database),
+                     user: uuid.UUID = Depends(authenticated_user)):
+        binding = configured_binding(user)
+        reauthorize(request, db, user, binding)
+        db.rollback()
+        data = await app.state.gateway.detach_wait(binding[0], input.jobId)
+        reauthorize(request, db, user, binding)
+        if data != {"detached": input.jobId}:
+            raise GatewayError("validation")
+        return data
 
     @router.post("")
     async def import_completed(input: ImportRequest, request: Request,

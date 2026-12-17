@@ -293,6 +293,8 @@ export const api = {
   cancel: (id: string, csrf: string) => post<Execution>(`/api/executions/${encodeURIComponent(id)}/cancel`, {}, csrf),
   assets: (offset = 0, kind: AssetKind = 'all') => request<AssetPage>(`/api/assets?offset=${offset}${kind === 'all' ? '' : `&kind=${kind}`}`),
   syncExternal,
+  externalWait: () => request<{ wait: string | null }>('/api/generation/external-import/wait', { cache: 'no-store' }),
+  detachWait: (jobId: string, csrf: string) => post<{ detached: string }>('/api/generation/external-import/detach', { jobId, confirm: 'local-only' }, csrf),
   externalImportAvailability: () => request<{ available: boolean }>('/api/generation/external-import'),
   importExternal: (jobId: string, csrf: string) => post<Execution>('/api/generation/external-import', { jobId }, csrf),
   asset: (id: string) => request<AssetDetail>(`/api/assets/${encodeURIComponent(id)}`),

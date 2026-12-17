@@ -1,6 +1,6 @@
 # FLAMORIS Studio
 
-Version 1.7.4 adds [optional Google image and video generation](docs/NANO_BANANA.md) in Image and Video. Pick a result as the start or end frame of a new clip. Assets and sign-in are shared.
+Version 1.7.5 adds [optional Google image and video generation](docs/NANO_BANANA.md) in Image and Video. Pick a result as the start or end frame of a new clip. Assets and sign-in are shared.
 
 Version 1.5.2 removes the legacy YuE2 and SheetSage2 input forms from Music. Existing results remain accessible.
 
@@ -333,3 +333,7 @@ See [repository-owned distribution](docs/UPDATER.md) for release 1.0.6 (includin
 
 
 Linked external generations can appear automatically in Assets while the gallery is open. Configure an individual Hub credential, signed Generation provenance and the operator-provisioned Studio account binding; shared anonymous connections cannot establish ownership. Assets offers All/Image/Video/Music/Speech/Other filters. Music bundles show WAV cards; owned ABC/MIDI/metadata downloads are in the detail dialog. See [external import](docs/EXTERNAL_GENERATION_IMPORT.md) and [multimedia results](docs/MULTIMEDIA_RESULTS.md).
+
+### Local Omni wait management
+
+An operator-provisioned external binding also permits its Studio owner to inspect and detach only their own stopped Omni submission without an acknowledgement ID. Review in Assets or the Image/Video notice. Requires Generation 2.2.5. Detaching frees local capacity only. Remote execution and charges remain unknown. Check the provider before any manual resubmission.

@@ -283,3 +283,32 @@ def test_session_revocation_during_metadata_reads_withholds_import(clients, monk
     with factory() as db:
         assert db.scalar(select(ExternalImport)) is None
 
+
+
+def test_local_wait_is_linked_and_requires_explicit_csrf_confirmation(clients, monkeypatch):
+    a, b, gateway, _, csrf, csrf_b, _, calls = setup_external(clients, monkeypatch)
+    base = "/api/generation/external-import"
+
+    async def wait(actor):
+        assert actor == ACTOR
+        return {"wait": JOB}
+
+    async def detach(actor, job):
+        assert actor == ACTOR and job == JOB
+        calls.append("detach")
+        return {"detached": job}
+
+    gateway.external_wait = wait
+    gateway.detach_wait = detach
+    assert a.get(base + "/wait").json() == {"wait": JOB}
+    assert b.get(base + "/wait").status_code == 403
+    path = base + "/detach"
+    headers = {"X-CSRF-TOKEN": csrf}
+    body = {"jobId": JOB, "confirm": "local-only"}
+    assert b.post(path, json=body, headers={"X-CSRF-TOKEN": csrf_b}).status_code == 403
+    assert a.post(path, json=body).status_code == 403
+    assert a.post(path, json={"jobId": JOB}, headers=headers).status_code == 422
+    assert a.post(path, json={**body, "actor": ACTOR}, headers=headers).status_code == 422
+    assert calls == []
+    assert a.post(path, json=body, headers=headers).json() == {"detached": JOB}
+    assert calls == ["detach"]
