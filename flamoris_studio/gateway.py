@@ -98,6 +98,8 @@ class GenerationGateway:
             "jobs.submit",
             "jobs.status",
             "jobs.external.list",
+            "jobs.external.wait",
+            "jobs.external.detach",
             "jobs.result",
             "jobs.cancel",
             "assets.list",
@@ -605,6 +607,14 @@ class GenerationGateway:
 
     async def status(self, job_id: str):
         return await self._json("jobs.status", {"job_id": job_id})
+
+    async def external_wait(self, actor: dict):
+        return await self._json("jobs.external.wait", {"actor": actor})
+
+    async def detach_wait(self, actor: dict, job_id: str):
+        return await self._json("jobs.external.detach", {
+            "actor": actor, "job_id": job_id, "confirm": "local-only",
+        })
 
     async def external_jobs(self, actor: dict, after: int = 0, limit: int = 8):
         return await self._json("jobs.external.list", {"actor": actor, "after": after, "limit": limit})
