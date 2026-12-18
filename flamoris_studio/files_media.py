@@ -57,7 +57,10 @@ def usage_fields(data):
         raise ValueError()
     if type(data["automatic_copies"]) is not bool:
         raise ValueError()
-    return {k: data[k] for k in (*fields, "blocked_by", "automatic_copies")}
+    immediate = data.get("cloud_on_ack", False)
+    if type(immediate) is not bool:
+        raise ValueError()
+    return {k: data[k] for k in (*fields, "blocked_by", "automatic_copies")} | {"cloud_on_ack": immediate}
 
 
 def scope(user, source):

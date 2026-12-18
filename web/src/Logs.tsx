@@ -78,11 +78,13 @@ function ExchangeCapacity() {
     </div>
     {failed && <p role="alert">Files exchange unavailable. Check the Files connection and version.</p>}
     {usage && <div aria-live="polite">
-      <strong>{usage.blocked_by ? reasons[usage.blocked_by] : 'Ready for new transfers'}</strong>
+      <strong>{usage.blocked_by ? reasons[usage.blocked_by] : 'Local capacity available'}</strong>
       <p>Active jobs {usage.active} / {usage.job_limit} · History {usage.history}</p>
       <p>Reserved {size(usage.reserved_bytes)} / {size(usage.quota_bytes)} · Per new job {size(usage.file_bytes)}</p>
       <p>Staging free {size(usage.free_bytes)} · Minimum free {size(usage.reserve_bytes)}</p>
-      <p>Eligible copies · {usage.automatic_copies ? 'Expire ' + usage.grace_seconds / 3600 + ' hours after receipt' : 'Automatic cleanup off'}</p>
+      <p>Dropbox account space is not included in these limits.</p>
+      {usage.automatic_copies && <p>New Dropbox copies · {usage.cloud_on_ack ? 'Remove after all receipts are verified in either direction' : 'Outgoing cleanup after local grace period only'}</p>}
+      <p>Eligible local staging copies · {usage.automatic_copies ? 'Expire ' + usage.grace_seconds / 3600 + ' hours after receipt' : 'Automatic cleanup off'}</p>
     </div>}
   </section>
 }

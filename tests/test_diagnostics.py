@@ -239,6 +239,10 @@ def test_exchange_capacity_operator_and_filter(boundary, monkeypatch):
         return files_media.usage_fields(data)
     monkeypatch.setattr(files_media, 'exchange_usage', usage)
     response = client.get(path)
+    assert response.json()['cloud_on_ack'] is False
+    assert files_media.usage_fields(dict(data, cloud_on_ack=True))['cloud_on_ack'] is True
+    with pytest.raises(ValueError):
+        files_media.usage_fields(dict(data, cloud_on_ack='false'))
     assert response.json()['active'] == 5 and 'hidden' not in response.text
     assert 'no-store' in response.headers['cache-control']
     with pytest.raises(ValueError):
