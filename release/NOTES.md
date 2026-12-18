@@ -1,5 +1,4 @@
-# Studio 1.7.6
+# Studio 1.7.7
 
-Diagnostics operators can inspect aggregate Dropbox exchange capacity in Logs.
-Requires Files 0.5.2 and the existing private STUDIO_FILES_ORIGIN and
-STUDIO_FILES_TOKEN. No file paths, job records or provider credentials reach the browser.
+Logs now distinguishes receipt-triggered Dropbox cleanup in Files 0.5.3 from
+the local staging grace period. Capacity checks describe local admission only.

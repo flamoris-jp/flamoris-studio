@@ -305,5 +305,5 @@ export const api = {
 export type ExchangeUsage = {
   active: number; job_limit: number; history: number; reserved_bytes: number; quota_bytes: number
   free_bytes: number; reserve_bytes: number; file_bytes: number; grace_seconds: number
-  automatic_copies: boolean; blocked_by: null | 'job_limit' | 'reserved_bytes' | 'disk_space'
+  cloud_on_ack: boolean; automatic_copies: boolean; blocked_by: null | 'job_limit' | 'reserved_bytes' | 'disk_space'
 }
