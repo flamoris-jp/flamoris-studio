@@ -1,5 +1,6 @@
 # Studio 1.8.0
 
-LoRA Training adds per-account dataset review and explicit GPU submission for
-images and experimental YuE2 acoustic adapters. See docs/LORA_INTAKE.md for
-storage and grants. Requires Controller 2.10.0 for start and status.
+LoRA Training defaults to SheetSage2 batch transcription, score review and
+experimental YuE2 composer training for music. Use verified weights to compose
+ABC and export MIDI in the browser. Image and acoustic training remain available.
+Requires matching Controller 2.10.0 and private grants. See docs/LORA_INTAKE.md.

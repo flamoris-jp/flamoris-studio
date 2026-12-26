@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
+import MidiExport from './MidiExport'
 import './training.css'
+const batch = 'sheetsage2-batch-v1'
+const plan = 'yue2-planner-v1'
+const compose = 'yue2-compose-v1'
+const actions: Record<string,string> = { [batch]: 'Transcribe with SheetSage2', [plan]: 'Start composer training', [compose]: 'Compose ABC', 'yue2-acoustic-v1': 'Start acoustic training' }
 
 type Dataset = { name: string; kind: 'image' | 'music'; start?: boolean }
-type Receipt = Dataset & { id: string; created: string; count: number; dataset: string; settings: Record<string, string | number> }
+type Receipt = Dataset & { id: string; profile: string; tracks: string[]; created: string; count: number; dataset: string; settings: Record<string, string | number> }
 type Index = { datasets: Dataset[]; recent: Receipt[] }
 type Source = { id: string; name: string; bytes: number; roles: string[] }
 type Row = Source & { selected: boolean; allow_missing: boolean; caption: string; x: number; y: number; side: number }
@@ -25,6 +30,10 @@ export default function Training({ active, csrf }: { active: boolean; csrf: stri
   const [refresh, reload] = useState(0)
   const sending = useRef(false)
   const kind = index?.datasets.find(d => d.name === dataset)?.kind
+  const [target, setTarget] = useState('composer')
+  function saved(result: Receipt) {
+    setIndex(old => old && { ...old, recent: [result, ...old.recent.filter(r => r.id !== result.id)].slice(0, 30) })
+  }
   const image = kind === 'image'
   const selected = rows.filter(row => row.selected)
   const limit = image ? 32 : 100
@@ -66,8 +75,8 @@ export default function Training({ active, csrf }: { active: boolean; csrf: stri
       checkpoint: fields.get('checkpoint'), preview: fields.get('preview'),
       rank: Number(fields.get('rank')), steps: Number(fields.get('steps')),
       seed: Number(fields.get('seed')), resolution: Number(fields.get('resolution')),
-    } : {
-      rank: Number(fields.get('rank')), steps: Number(fields.get('steps')),
+    } : target === 'composer' ? { target } : {
+      target, rank: Number(fields.get('rank')), steps: Number(fields.get('steps')),
       seed: Number(fields.get('seed')), seconds: Number(fields.get('seconds')),
     }
     sending.current = true
@@ -75,7 +84,7 @@ export default function Training({ active, csrf }: { active: boolean; csrf: stri
     tell('Verifying sources and saving request…')
     try {
       const result = await api.trainingSubmit<Receipt>({ kind, dataset, name: fields.get('name'), items, ...params }, csrf)
-      setIndex(old => old && { ...old, recent: [result, ...old.recent.filter(r => r.id !== result.id)].slice(0, 30) })
+      saved(result)
       tell('Ready for review · ' + result.id)
     } catch (e) {
       tell(errors[(e as {status: number}).status] || 'Receipt unknown. Check recent requests before submitting again.')
@@ -87,10 +96,10 @@ export default function Training({ active, csrf }: { active: boolean; csrf: stri
 
   return <section className="training">
     <h2>Image &amp; YuE2</h2>
-    <p>Save a verified dataset, then start GPU training from its receipt.</p>
+    <p>Save a dataset and start each stage from its receipt. For music, transcribe first and review scores before training.</p>
     <form onSubmit={submit}>
       <fieldset disabled={busy}>
-        <label>Dataset<select value={dataset} onChange={e => { choose(e.target.value); setRows([]); tell('') }}>
+        <label>Dataset<select value={dataset} onChange={e => { choose(e.target.value); setTarget("composer"); setRows([]); tell('') }}>
           <option value="">Choose a folder</option>
           {index?.datasets.map(d => <option key={d.name} value={d.name}>{d.kind === 'music' ? 'YuE2' : 'Image'} · {d.name}</option>)}
         </select></label>
@@ -109,6 +118,11 @@ export default function Training({ active, csrf }: { active: boolean; csrf: stri
             <p>One square crop per image in source pixels. Captions and preview cannot contain slashes or colons.</p>
           </>}
           {!image && <>
+            <label>Music target<select value={target} onChange={e => setTarget(e.target.value)}>
+              <option value="composer">Composer · SheetSage2 → ABC → YuE2 LoRA</option>
+              <option value="acoustic">Acoustic LoRA · experimental</option>
+            </select></label>
+            {target === 'composer' ? <p>Up to 100 tracks, 10 minutes each. Review notation and edit lyrics or style before fitting the ABC output layer. MIDI uses written notes only.</p> : <>
             <p>YuE2 acoustic LoRA · One seeded excerpt per track, conditioned on style and lyrics. The semantic model stays frozen. Markdown notes are not used as lyrics.</p>
             <div className="training-options">
               <label>Seconds per track<input name="seconds" type="number" min={2} max={20} defaultValue={8} required /></label>
@@ -116,6 +130,7 @@ export default function Training({ active, csrf }: { active: boolean; csrf: stri
               <label>Steps<input name="steps" type="number" min={1} max={1000} defaultValue={96} required /></label>
               <label>Seed<input name="seed" type="number" min={0} max={4294967295} defaultValue={42} required /></label>
             </div>
+          </>}
           </>}
           <button type="button" onClick={() => setRows(rows.map((r,i) => ({ ...r, selected: i < limit })))}>Select first {Math.min(limit, rows.length)}</button>
           <button type="button" onClick={() => setRows(rows.map(r => ({ ...r, selected: false })))}>Clear</button>
@@ -139,13 +154,13 @@ export default function Training({ active, csrf }: { active: boolean; csrf: stri
     </form>
     <p role="status">{note}</p>
     <h3>Recent receipts</h3>
-    {index?.recent.map(r => <Run key={r.id} receipt={r} active={active} csrf={csrf}
+    {index?.recent.map(r => <Run key={r.id} receipt={r} saved={saved} active={active} csrf={csrf}
       enabled={index.datasets.some(d => d.name === r.dataset && d.kind === r.kind && d.start)} />)}
   </section>
 }
 
-type Result = { status: string; job_id?: string; output?: string; sha256?: string; reason?: string }
-function Run({ receipt: r, active, enabled, csrf }: { receipt: Receipt; active: boolean; enabled: boolean; csrf: string }) {
+type Result = { tracks?: string[]; abc?: string; status: string; job_id?: string; output?: string; sha256?: string; reason?: string }
+function Run({ receipt: r, active, enabled, csrf, saved }: { saved: (r: Receipt) => void; receipt: Receipt; active: boolean; enabled: boolean; csrf: string }) {
   const [result, setResult] = useState<Result>()
   const [waiting, wait] = useState(false)
   const [message, tell] = useState('')
@@ -154,13 +169,13 @@ function Run({ receipt: r, active, enabled, csrf }: { receipt: Receipt; active: 
     if (pending.current || !active || (start && !enabled)) return
     pending.current = true
     wait(true)
-    tell(start ? 'Checking sources and reserving GPU…' : 'Checking status…')
+    tell(start ? 'Checking request and reserving resources…' : 'Checking status…')
     try {
       const response = start ? await api.trainingStart<Result>(r.id, csrf) : await api.trainingStatus<Result>(r.id)
       setResult(response)
       tell(response.status === 'unknown' ? 'Awaiting operator reconciliation. Do not resubmit.' : '')
     } catch (e) {
-      if ((e as {status: number}).status === 409) tell('GPU busy. Try again when the current job finishes.')
+      if ((e as {status: number}).status === 409) tell('Generation busy. Try again when the current job finishes.')
       else {
         setResult({ status: 'unknown' })
         tell('Check status before trying again. Verify Controller access with the operator.')
@@ -176,14 +191,99 @@ function Run({ receipt: r, active, enabled, csrf }: { receipt: Receipt; active: 
     return () => clearInterval(timer)
   }, [active, result?.status])
   return <article>
-    <strong>{r.name}</strong> · {r.kind === 'image' ? 'Image' : 'YuE2'} · {r.dataset} · {r.count} files · {new Date(r.created).toLocaleString()}
+    <strong>{r.name}</strong> · {r.kind === 'image' ? 'Image' : r.profile} · {r.dataset} · {r.count ? r.count + ' files' : 'ABC'} · {new Date(r.created).toLocaleString()}
     <p>{Object.entries(r.settings ?? {}).map(([k,v]) => k + ' ' + v).join(' · ')}</p>
     <code>{r.id}</code><br/>
     {enabled && (!result || result.status === 'not_started') &&
-      <button className="primary" disabled={waiting} onClick={() => void run(true)}>Start training</button>}
+      <button className="primary" disabled={waiting} onClick={() => void run(true)}>{actions[r.profile] || 'Start training'}</button>}
     {!enabled && <small>Training disabled for this folder. </small>}
     <button disabled={waiting} onClick={() => void run(false)}>Check status</button>
     <div role="status">{message || result?.status} {result?.reason} {result?.job_id}</div>
+    {result?.tracks?.map((state,i) => <small key={i}>{r.tracks[i]} · {state}<br/></small>)}
+    {result?.status === 'completed' && (r.profile === batch || r.profile === plan) &&
+      <Next r={r} states={result.tracks ?? []} saved={saved} csrf={csrf} enabled={active && enabled} />}
+    {result?.abc && <Score initial={result.abc} name={r.name} />}
     {result?.output && <p>Saved · {result.output}<br/>SHA-256 · {result.sha256}</p>}
   </article>
+}
+
+function Score({initial,name}: {initial:string; name:string}) {
+  const [abc, edit] = useState(initial)
+  return <><label>Generated ABC<textarea rows={10} maxLength={32768} value={abc} onChange={e => edit(e.target.value)} /></label>
+    <MidiExport abc={abc} name={name} includeABC /></>
+}
+
+type Fields = { abc: string; lyrics: string; style: string }
+function Next({r,states,saved,csrf,enabled}: {
+  r: Receipt; states: string[]; saved: (r:Receipt) => void; csrf:string; enabled:boolean
+}) {
+  const learn = r.profile === batch
+  const ready = states.flatMap((s,i) => s === 'ready' ? [i] : [])
+  const [chosen, select] = useState(ready)
+  const [original, cache] = useState<Record<number,Fields>>({})
+  const [edits, change] = useState<Record<number,Partial<Fields>>>({})
+  const [busy, lock] = useState(false)
+  const [note, tell] = useState('')
+  async function load(i:number) {
+    lock(true)
+    tell('')
+    try {
+      const value = await api.trainingScore<Fields>(r.id,i)
+      cache(old => ({...old,[i]:value}))
+    } catch { tell('Cannot load score.') }
+    finally { lock(false) }
+  }
+  async function submit(e:React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (busy || !enabled) return
+    const data = new FormData(e.currentTarget)
+    const common = {name:data.get('name'),seed:Number(data.get('seed'))}
+    const request = learn ? {...common,rank:Number(data.get('rank')),steps:Number(data.get('steps')),
+      context:Number(data.get('context')),items:chosen.map(index => ({index,...edits[index]}))}
+      : {...common,style:data.get('style'),lyrics:data.get('lyrics'),strength:Number(data.get('strength'))}
+    lock(true)
+    tell('')
+    try {
+      const receipt = await api.trainingDerive<Receipt>(r.id,request,csrf)
+      saved(receipt)
+      tell('Saved. Start from the top receipt · ' + receipt.id)
+    } catch (e) { tell(errors[(e as { status:number }).status] || 'Could not save. Check recent receipts.') }
+    finally { lock(false) }
+  }
+  return <form onSubmit={submit}><fieldset disabled={busy}>
+    <legend>{learn ? 'Review scores · ' + chosen.length + ' selected' : 'Compose with this LoRA'}</legend>
+    {learn ? <>
+      <button type="button" onClick={() => select(ready)}>Select ready</button>
+      <button type="button" onClick={() => select([])}>Clear selection</button>
+      <div className="training-list">{ready.map(i => {
+        const fields = {...original[i],...edits[i]}
+        return <article key={i}>
+          <label><input type="checkbox" checked={chosen.includes(i)} onChange={e =>
+            select(e.target.checked ? [...chosen,i] : chosen.filter(j => j !== i))} /> {r.tracks[i]}</label>
+          {!original[i] ? <button type="button" onClick={() => load(i)}>Review ABC</button> : <details open>
+            <summary>Edit score and metadata</summary>
+            {(['abc','style','lyrics'] as const).map(k => <label key={k}>{k}
+              <textarea rows={k === 'abc' ? 8 : 2} required={chosen.includes(i) && k === 'abc'}
+                maxLength={{abc:32768,style:1024,lyrics:4096}[k]} value={fields[k]} onChange={e => {
+                  const value = e.target.value
+                  change(old => ({...old,[i]:{...old[i],[k]:value === original[i][k] ? undefined : value}}))
+                }}/></label>)}
+            <MidiExport abc={fields.abc} name={r.tracks[i].split('/').pop()} includeABC />
+          </details>}
+        </article>
+      })}</div>
+      <div className="training-options">
+        <label>Rank<input name="rank" type="number" min={1} max={16} defaultValue={4} required /></label>
+        <label>Steps<input name="steps" type="number" min={Math.max(1,chosen.length)} max={1000} defaultValue={Math.max(96,ready.length)} required /></label>
+        <label>Context<input name="context" type="number" min={512} max={8192} defaultValue={4096} required /></label>
+      </div>
+    </> : <>
+      <label>Style<input name="style" maxLength={1024} required /></label>
+      <label>Lyrics<textarea name="lyrics" maxLength={4096} rows={5} /></label>
+      <label>LoRA strength · 0 for baseline<input type="number" name="strength" min={0} max={1.5} step={0.05} defaultValue={1} required /></label>
+    </>}
+    <label>Seed<input name="seed" type="number" min={0} max={4294967295} defaultValue={42} required /></label>
+    <label>Request name<input name="name" maxLength={80} required /></label>
+    <button disabled={!enabled || (learn && !chosen.length)}>{learn ? 'Save composer training' : 'Save composition'}</button>
+  </fieldset><p role="status">{note}</p></form>
 }

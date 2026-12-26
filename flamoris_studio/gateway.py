@@ -98,6 +98,7 @@ class GenerationGateway:
             "jobs.submit",
             "training.start",
             "training.status",
+            "training.score",
             "jobs.status",
             "jobs.external.list",
             "jobs.external.wait",
@@ -223,6 +224,9 @@ class GenerationGateway:
         except Exception as exc:
             # This includes ambiguous jobs.submit failures. Never retry or fall back.
             raise GatewayError("unavailable") from exc
+
+    async def training_score(self, payload):
+        return await self._json("training.score", payload)
 
     async def training(self, payload, *, start=False):
         return await self._call("training.start" if start else "training.status", payload,

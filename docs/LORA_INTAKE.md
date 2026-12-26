@@ -51,7 +51,7 @@ the 256-record limit. Moving records removes their replay protection.
 
 ## Start and monitor
 
-Deploy the matching Generation Controller with training.start and training.status.
+Deploy the matching Generation Controller with training.start, training.score and training.status.
 Follow its docs/STUDIO_TRAINING.md for dataset grants, ComfyUI installation and
 storage. Keep start omitted or false on review-only folders. Never expose these
 internal HTTP operations publicly. The Controller must see the same immutable
@@ -66,6 +66,8 @@ can be tried again. If status is unknown, reconcile with the operator before
 making another run. A failed receipt is terminal. Use a new name after fixing
 the underlying problem.
 
+## Optional acoustic training
+
 YuE2 trains acoustic adapters with one seeded 2–20 second window per song
 (default 8). Choose a window no longer than the shortest track. Text conditions
 the entire excerpt. Lyrics are not time-aligned. Markdown notes are checked
@@ -73,3 +75,29 @@ for identity but not parsed. The semantic generator and score model are frozen.
 Rank 1–8, steps 1–1000, default rank 2 and 96 steps. Checkpoint approval is
 controlled by the native music profile. Review older requests before starting
 them. Music requests saved before these controls use the same defaults.
+
+## Composer workflow (default for new music datasets)
+
+Enable start on the approved Studio collection and planner on the matching
+Controller grant. Install the updated custom nodes, native YuE2 and SheetSage2
+as described in the Controller guide. Use only authorized source material.
+
+1. Save up to 100 tracks. Choose Transcribe with SheetSage2 on the receipt.
+   The CPU batch occupies the shared generation slot. Sources over 600 seconds
+   are excluded. Check individual statuses even when the batch completes.
+2. Review ABC, correct notation, lyrics or style and exclude unsuitable songs.
+   Save composer training, then start it from the new receipt. Edits live on
+   that receipt and leave originals unchanged. Keep edits below the 490 KiB
+   manifest limit. Unedited scores are referenced by parent and index.
+3. This experimental LoRA targets only the ABC language output projection.
+   Rank 1–16, context 512–8192, steps up to 1000 and at least one per selected
+   track. Use multiple passes to sample long scores. Prompt text must leave
+   at least 64 tokens of context. No singing or waveform training occurs.
+4. Enter style, optional lyrics, seed and strength on a completed model. Save
+   composition, then Compose ABC. Compare strength 0 with 1 at the same seed.
+   Check status after reloading to reopen results. Local edits are temporary
+   until saved or downloaded.
+5. Download MIDI from reviewed, composed or manually edited ABC. The browser
+   converts one tune with abcjs in a worker. Export includes written notes
+   without automatic chord backing. It cannot restore a full mix or vocal
+   performance. Resolve notation warnings and remove MIDI directives first.
