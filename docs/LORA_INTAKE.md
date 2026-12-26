@@ -101,3 +101,20 @@ as described in the Controller guide. Use only authorized source material.
    converts one tune with abcjs in a worker. Export includes written notes
    without automatic chord backing. It cannot restore a full mix or vocal
    performance. Resolve notation warnings and remove MIDI directives first.
+
+## Optional singing and pronunciation experiment
+
+After a batch completes, select Singing & pronunciation under Training target.
+Keep only vocal recordings. Review ABC and enter the lyrics as sung with correct
+readings and repetitions. Save singing training, then explicitly start it.
+Use one short song, rank 2, two steps and context 4096 for the initial test.
+The entire ABC and lyrics prefix must fit with room for at least 64 more tokens.
+The encoder estimates whole-mix semantic codes, including accompaniment.
+Pronunciation is supervised indirectly. No phoneme alignment or voice isolation.
+
+On a completed singing receipt paste a short ABC section and matching lyrics.
+Save an audition and render it. Listen or download the WAV while the matching
+ComfyUI history and output remain available. Compare strengths 0 and 1 using
+the same seed, duration, style, lyrics and ABC. MIDI retains only written notes.
+Enable the separate singing grant and install the optional dependencies described
+in the Controller training guide before use. No automatic installation or grants.

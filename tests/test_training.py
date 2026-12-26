@@ -182,3 +182,31 @@ def test_composer_receipts(intake):
     assert composed["profile"] == "yue2-compose-v1"
     record = json.loads(next(inbox.glob("*/" + composed["id"] + ".json")).read_bytes())
     assert record["parameters"]["parent"] == learned["id"]
+
+
+def test_singing_lyrics_and_audition(intake):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    client, _, songs, _ = intake
+    (songs / "test_Lyrics.txt").unlink()
+    (row,) = client.get("/api/training/sources?dataset=songs&kind=music").json()
+    batch = client.post(
+        "/api/training",
+        json=dict(
+            dataset="songs", kind="music", name="Batch", items=[dict(id=row["id"], allow_missing=True)]
+        ),
+    ).json()
+    path = "/api/training/" + batch["id"]
+    data = dict(name="Learn", target="singing", items=[dict(index=0)], seed=1, rank=2, steps=2, context=4096)
+    assert client.post(path + "/derive", json=data).status_code == 422
+    data["items"][0]["lyrics"] = "la"
+    trained = client.post(path + "/derive", json=data).json()
+    assert trained["profile"] == "yue2-singing-v1"
+    data = dict(name="Hear", lyrics="la", style="test", abc="X:1\nK:C\nC|", seed=42, seconds=12, strength=0.5)
+    audition = client.post("/api/training/" + trained["id"] + "/derive", json=data).json()
+    assert audition["profile"] == "yue2-audition-v1"
+    assert client.get(path + "/audio").status_code == 404
+    client.app.state.gateway = SimpleNamespace(training_audio=AsyncMock(return_value=b"fixture"))
+    response = client.get("/api/training/" + audition["id"] + "/audio")
+    assert response.content == b"fixture" and response.headers["content-type"] == "audio/wav"

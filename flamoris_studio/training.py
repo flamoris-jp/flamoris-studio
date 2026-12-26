@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Response
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -59,6 +59,8 @@ class Images(RequestBase):
     preview: Caption
 
 
+SING = "yue2-singing-v1"
+HEAR = "yue2-audition-v1"
 BATCH = "sheetsage2-batch-v1"
 PLAN = "yue2-planner-v1"
 COMPOSE = "yue2-compose-v1"
@@ -72,6 +74,7 @@ class Edit(Strict):
 
 
 class Learn(Strict):
+    target: Literal["composer", "singing"] = "composer"
     name: Label
     items: list[Edit] = Field(min_length=1, max_length=100)
     steps: int = Field(ge=1, le=1000)
@@ -86,6 +89,12 @@ class Compose(Strict):
     lyrics: str = Field(max_length=4096)
     strength: float = Field(ge=0, le=1.5, allow_inf_nan=False)
     seed: int = Field(ge=0, le=2**32 - 1)
+
+
+class Audition(Compose):
+    abc: str = Field(min_length=1, max_length=32768)
+    lyrics: str = Field(min_length=1, max_length=4096)
+    seconds: int = Field(ge=8, le=30)
 
 
 class Music(RequestBase):
@@ -332,6 +341,14 @@ def mount_training(app, authenticated_user):
             raise HTTPException(403)
         return folder, datasets, record
 
+    @app.get("/api/training/{key}/audio")
+    async def audio(key: str, owner: uuid.UUID = Depends(authenticated_user)):
+        _, _, record = owned(key, owner)
+        if record["profile"] != HEAR:
+            raise HTTPException(404)
+        wav = await app.state.gateway.training_audio({"owner": str(owner), "request_id": key})
+        return Response(wav, media_type="audio/wav", headers={"Cache-Control": "private, no-store"})
+
     @app.get("/api/training/{key}/scores/{index}")
     async def score(key: str, index: int, owner: uuid.UUID = Depends(authenticated_user)):
         _, _, record = owned(key, owner)
@@ -348,10 +365,11 @@ def mount_training(app, authenticated_user):
         return {k: result[k] for k in ("abc", "style", "lyrics")}
 
     @app.post("/api/training/{key}/derive")
-    def derive(key: str, data: Learn | Compose, owner: uuid.UUID = Depends(authenticated_user)):
+    def derive(key: str, data: Learn | Audition | Compose, owner: uuid.UUID = Depends(authenticated_user)):
         folder, _, record = owned(key, owner)
         learn = isinstance(data, Learn)
-        if record["profile"] != (BATCH if learn else PLAN):
+        hear = isinstance(data, Audition)
+        if record["profile"] != (BATCH if learn else SING if hear else PLAN):
             raise HTTPException(422)
         if learn and (
             len({i.index for i in data.items}) != len(data.items)
@@ -359,7 +377,16 @@ def mount_training(app, authenticated_user):
             or max(i.index for i in data.items) >= len(record["sources"])
         ):
             raise HTTPException(422)
-        params = data.model_dump(exclude={"name"}, exclude_none=True)
+        params = data.model_dump(exclude={"name", "target"}, exclude_none=True)
+        if learn:
+            profile = SING if data.target == "singing" else PLAN
+            if profile == SING and any(
+                i.lyrics == "" or (i.lyrics is None and "lyrics" not in record["sources"][i.index])
+                for i in data.items
+            ):
+                raise HTTPException(422)
+        else:
+            profile = HEAR if hear else COMPOSE
         return publish(
             folder,
             dict(
@@ -367,7 +394,7 @@ def mount_training(app, authenticated_user):
                 owner=str(owner),
                 dataset=record["dataset"],
                 kind="music",
-                profile=PLAN if learn else COMPOSE,
+                profile=profile,
                 name=data.name,
                 parameters=dict(params, parent=key),
                 sources=[],
@@ -405,6 +432,7 @@ def mount_training(app, authenticated_user):
             "provider_busy",
             "interrupted_before_submit",
             "invalid_score",
+            "invalid_audio",
         }:
             safe["reason"] = result["reason"]
         if record["profile"] == BATCH:
@@ -416,6 +444,8 @@ def mount_training(app, authenticated_user):
             ):
                 raise HTTPException(502)
             return dict(safe, tracks=tracks)
+        if record["profile"] == HEAR:
+            return safe
         if result["status"] == "completed" and record["profile"] == COMPOSE:
             if not isinstance(result.get("abc"), str) or not 0 < len(result["abc"]) <= 32768:
                 raise HTTPException(502)

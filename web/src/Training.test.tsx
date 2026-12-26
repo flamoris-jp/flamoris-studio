@@ -39,7 +39,7 @@ test('YuE2 requires explicit inclusion of tracks without metadata and displays r
     expect(start).toHaveBeenCalledTimes(1)
     expect(host.textContent).toContain('queued')
     vi.spyOn(api, 'trainingStatus').mockResolvedValue({ status: 'completed', tracks: ['ready'] })
-    vi.spyOn(api, 'trainingScore').mockResolvedValue({abc:'X:1\nK:C\nC|', lyrics:'',style:''})
+    vi.spyOn(api, 'trainingScore').mockResolvedValue({abc:'X:1\nK:C\nC|', lyrics:'la',style:''})
     const derive = vi.spyOn(api, 'trainingDerive').mockResolvedValue({
       id:'child', name:'Composer', kind:'music', dataset:'Album', count:1, profile:'yue2-planner-v1',
       created:new Date().toISOString(), settings:{rank:4},
@@ -55,6 +55,14 @@ test('YuE2 requires explicit inclusion of tracks without metadata and displays r
     await click('Save composer training')
     expect(derive).toHaveBeenCalledWith('receipt123', {name:'Composer',items:[{index:0}],steps:96,seed:42,context:4096,rank:4}, 'token')
     expect(host.textContent).toContain('Start composer training')
+    const target = host.querySelector<HTMLSelectElement>('article form select')!
+    await act(async () => {
+      target.value = 'singing'
+      target.dispatchEvent(new Event('change',{bubbles:true}))
+    })
+    expect(host.textContent).toContain('Lyrics as sung')
+    await click('Save singing training')
+    expect(derive).toHaveBeenLastCalledWith('receipt123',expect.objectContaining({target:'singing',rank:2,steps:2}), 'token')
     expect(start).toHaveBeenCalledTimes(1)
   } finally {
     await act(async () => root.unmount())

@@ -5,7 +5,9 @@ import './training.css'
 const batch = 'sheetsage2-batch-v1'
 const plan = 'yue2-planner-v1'
 const compose = 'yue2-compose-v1'
-const actions: Record<string,string> = { [batch]: 'Transcribe with SheetSage2', [plan]: 'Start composer training', [compose]: 'Compose ABC', 'yue2-acoustic-v1': 'Start acoustic training' }
+const sing = 'yue2-singing-v1'
+const hear = 'yue2-audition-v1'
+const actions: Record<string,string> = { [sing]: "Start singing training", [hear]: "Render audition", [batch]: 'Transcribe with SheetSage2', [plan]: 'Start composer training', [compose]: 'Compose ABC', 'yue2-acoustic-v1': 'Start acoustic training' }
 
 type Dataset = { name: string; kind: 'image' | 'music'; start?: boolean }
 type Receipt = Dataset & { id: string; profile: string; tracks: string[]; created: string; count: number; dataset: string; settings: Record<string, string | number> }
@@ -191,7 +193,7 @@ function Run({ receipt: r, active, enabled, csrf, saved }: { saved: (r: Receipt)
     return () => clearInterval(timer)
   }, [active, result?.status])
   return <article>
-    <strong>{r.name}</strong> · {r.kind === 'image' ? 'Image' : r.profile} · {r.dataset} · {r.count ? r.count + ' files' : 'ABC'} · {new Date(r.created).toLocaleString()}
+    <strong>{r.name}</strong> · {r.kind === 'image' ? 'Image' : r.profile} · {r.dataset} · {r.count ? r.count + ' files' : r.profile === hear ? 'WAV' : 'ABC'} · {new Date(r.created).toLocaleString()}
     <p>{Object.entries(r.settings ?? {}).map(([k,v]) => k + ' ' + v).join(' · ')}</p>
     <code>{r.id}</code><br/>
     {enabled && (!result || result.status === 'not_started') &&
@@ -200,8 +202,12 @@ function Run({ receipt: r, active, enabled, csrf, saved }: { saved: (r: Receipt)
     <button disabled={waiting} onClick={() => void run(false)}>Check status</button>
     <div role="status">{message || result?.status} {result?.reason} {result?.job_id}</div>
     {result?.tracks?.map((state,i) => <small key={i}>{r.tracks[i]} · {state}<br/></small>)}
-    {result?.status === 'completed' && (r.profile === batch || r.profile === plan) &&
+    {result?.status === 'completed' && (r.profile === batch || r.profile === plan || r.profile === sing) &&
       <Next r={r} states={result.tracks ?? []} saved={saved} csrf={csrf} enabled={active && enabled} />}
+    {r.profile === hear && result?.status === 'completed' && <div>
+      <audio controls preload="none" src={'/api/training/' + r.id + '/audio'} />
+      <a href={'/api/training/' + r.id + '/audio'} download={r.name + '.wav'}>Download audition WAV</a>
+    </div>}
     {result?.abc && <Score initial={result.abc} name={r.name} />}
     {result?.output && <p>Saved · {result.output}<br/>SHA-256 · {result.sha256}</p>}
   </article>
@@ -218,6 +224,8 @@ function Next({r,states,saved,csrf,enabled}: {
   r: Receipt; states: string[]; saved: (r:Receipt) => void; csrf:string; enabled:boolean
 }) {
   const learn = r.profile === batch
+  const audition = r.profile === sing
+  const [singing, setSinging] = useState(false)
   const ready = states.flatMap((s,i) => s === 'ready' ? [i] : [])
   const [chosen, select] = useState(ready)
   const [original, cache] = useState<Record<number,Fields>>({})
@@ -238,9 +246,9 @@ function Next({r,states,saved,csrf,enabled}: {
     if (busy || !enabled) return
     const data = new FormData(e.currentTarget)
     const common = {name:data.get('name'),seed:Number(data.get('seed'))}
-    const request = learn ? {...common,rank:Number(data.get('rank')),steps:Number(data.get('steps')),
+    const request = learn ? {...common,...(singing ? {target:'singing'} : {}),rank:Number(data.get('rank')),steps:Number(data.get('steps')),
       context:Number(data.get('context')),items:chosen.map(index => ({index,...edits[index]}))}
-      : {...common,style:data.get('style'),lyrics:data.get('lyrics'),strength:Number(data.get('strength'))}
+      : {...common,...(audition ? {abc:data.get('abc'),seconds:Number(data.get('seconds'))} : {}),style:data.get('style'),lyrics:data.get('lyrics'),strength:Number(data.get('strength'))}
     lock(true)
     tell('')
     try {
@@ -251,8 +259,13 @@ function Next({r,states,saved,csrf,enabled}: {
     finally { lock(false) }
   }
   return <form onSubmit={submit}><fieldset disabled={busy}>
-    <legend>{learn ? 'Review scores · ' + chosen.length + ' selected' : 'Compose with this LoRA'}</legend>
+    <legend>{learn ? 'Review scores · ' + chosen.length + ' selected' : audition ? 'Audition singing with this LoRA' : 'Compose with this LoRA'}</legend>
     {learn ? <>
+      <label>Training target<select value={singing ? 'singing' : 'composer'} onChange={e => setSinging(e.target.value === 'singing')}>
+        <option value="composer">Composer · ABC</option>
+        <option value="singing">Singing &amp; pronunciation · experimental</option>
+      </select></label>
+      {singing && <p>Use vocal tracks only. Review lyrics as sung, including repetitions and readings. Whole-mix tokens capture accompaniment too. No phoneme alignment. Start with one short song and two steps. Requires the singing grant and local semantic encoder.</p>}
       <button type="button" onClick={() => select(ready)}>Select ready</button>
       <button type="button" onClick={() => select([])}>Clear selection</button>
       <div className="training-list">{ready.map(i => {
@@ -262,8 +275,8 @@ function Next({r,states,saved,csrf,enabled}: {
             select(e.target.checked ? [...chosen,i] : chosen.filter(j => j !== i))} /> {r.tracks[i]}</label>
           {!original[i] ? <button type="button" onClick={() => load(i)}>Review ABC</button> : <details open>
             <summary>Edit score and metadata</summary>
-            {(['abc','style','lyrics'] as const).map(k => <label key={k}>{k}
-              <textarea rows={k === 'abc' ? 8 : 2} required={chosen.includes(i) && k === 'abc'}
+            {(['abc','style','lyrics'] as const).map(k => <label key={k}>{singing && k === 'lyrics' ? 'Lyrics as sung' : k}
+              <textarea rows={k === 'abc' ? 8 : 2} required={chosen.includes(i) && (k === 'abc' || (singing && k === 'lyrics'))}
                 maxLength={{abc:32768,style:1024,lyrics:4096}[k]} value={fields[k]} onChange={e => {
                   const value = e.target.value
                   change(old => ({...old,[i]:{...old[i],[k]:value === original[i][k] ? undefined : value}}))
@@ -272,18 +285,23 @@ function Next({r,states,saved,csrf,enabled}: {
           </details>}
         </article>
       })}</div>
-      <div className="training-options">
-        <label>Rank<input name="rank" type="number" min={1} max={16} defaultValue={4} required /></label>
-        <label>Steps<input name="steps" type="number" min={Math.max(1,chosen.length)} max={1000} defaultValue={Math.max(96,ready.length)} required /></label>
+      <div key={String(singing)} className="training-options">
+        <label>Rank<input name="rank" type="number" min={1} max={16} defaultValue={singing ? 2 : 4} required /></label>
+        <label>Steps<input name="steps" type="number" min={Math.max(1,chosen.length)} max={1000} defaultValue={singing ? Math.max(2,chosen.length) : Math.max(96,ready.length)} required /></label>
         <label>Context<input name="context" type="number" min={512} max={8192} defaultValue={4096} required /></label>
       </div>
     </> : <>
       <label>Style<input name="style" maxLength={1024} required /></label>
-      <label>Lyrics<textarea name="lyrics" maxLength={4096} rows={5} /></label>
+      {audition && <>
+        <label>ABC score · paste a short section<textarea name="abc" maxLength={32768} rows={6} required /></label>
+        <label>Seconds<input type="number" name="seconds" min={8} max={30} defaultValue={12} required /></label>
+        <p>Use the same score, lyrics, style and seed at strengths 0 and 1 to compare.</p>
+      </>}
+      <label>{audition ? 'Lyrics as sung' : 'Lyrics'}<textarea required={audition} name="lyrics" maxLength={4096} rows={5} /></label>
       <label>LoRA strength · 0 for baseline<input type="number" name="strength" min={0} max={1.5} step={0.05} defaultValue={1} required /></label>
     </>}
     <label>Seed<input name="seed" type="number" min={0} max={4294967295} defaultValue={42} required /></label>
     <label>Request name<input name="name" maxLength={80} required /></label>
-    <button disabled={!enabled || (learn && !chosen.length)}>{learn ? 'Save composer training' : 'Save composition'}</button>
+    <button disabled={!enabled || (learn && !chosen.length)}>{learn ? singing ? 'Save singing training' : 'Save composer training' : audition ? 'Save audition' : 'Save composition'}</button>
   </fieldset><p role="status">{note}</p></form>
 }
