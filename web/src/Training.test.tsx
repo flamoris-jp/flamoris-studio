@@ -10,10 +10,10 @@ test('YuE2 requires explicit inclusion of tracks without metadata and displays r
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  vi.spyOn(api, 'trainingIndex').mockResolvedValue({ datasets: [{ name: 'Album', kind: 'music' }], recent: [] })
+  vi.spyOn(api, 'trainingIndex').mockResolvedValue({ datasets: [{ name: 'Album', kind: 'music', start: true }], recent: [] })
   vi.spyOn(api, 'trainingSources').mockResolvedValue([{ id: 'track', name: 'song.wav', roles: ['media'], bytes: 120 }])
   const submit = vi.spyOn(api, 'trainingSubmit').mockResolvedValue({
-    id: 'receipt123', name: 'Trial', kind: 'music', count: 1, created: new Date().toISOString(),
+    id: 'receipt123', name: 'Trial', dataset: 'Album', kind: 'music', count: 1, created: new Date().toISOString(),
   })
   try {
     await act(async () => root.render(<Training active csrf="token" />))
@@ -30,8 +30,14 @@ test('YuE2 requires explicit inclusion of tracks without metadata and displays r
     await act(async () => host.querySelector<HTMLInputElement>('input[type=checkbox][required]')!.click())
     await act(async () => button.click())
     expect(submit).toHaveBeenCalledWith({ dataset: 'Album', name: 'Trial', kind: 'music',
+      rank: 2, steps: 96, seed: 42, seconds: 8,
       items: [{ id: 'track', allow_missing: true }] }, 'token')
     expect(host.textContent).toContain('receipt123')
+    const start = vi.spyOn(api, 'trainingStart').mockResolvedValue({ status: 'queued' })
+    const buttonStart = host.querySelector<HTMLButtonElement>('article button.primary')!
+    await act(async () => { buttonStart.click(); buttonStart.click() })
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(host.textContent).toContain('queued')
   } finally {
     await act(async () => root.unmount())
     host.remove()

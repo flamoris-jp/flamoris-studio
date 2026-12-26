@@ -48,7 +48,7 @@ def test_music_receipt_and_ownership(intake):
     assert client.get("/api/training").json()["recent"] == [first.json()]
     path, = inbox.glob("*/*.json")
     request = json.loads(path.read_bytes())
-    assert request["profile"] == "yue2-lora-review"
+    assert request["profile"] == "yue2-acoustic-v1"
     assert request["sources"][0]["style"]["sha256"].startswith("sha256:")
     assert client.post("/api/training", json=dict(data, items=data["items"] * 2)).status_code == 422
     (songs / "test_Style.txt").unlink()
@@ -95,3 +95,35 @@ def test_split_track_layout_rejects_fake_audio(intake):
     assert "notes" in row["roles"]
     data = dict(dataset="songs", name="test", kind="music", items=[{"id": row["id"]}])
     assert client.post("/api/training", json=data).status_code == 422
+
+
+def test_start_only_granted_owned_snapshot(intake, monkeypatch):
+    import os
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    client, account, _, inbox = intake
+    row, = client.get("/api/training/sources?dataset=songs&kind=music").json()
+    data = dict(dataset="songs", name="Trial", kind="music", steps=123, seconds=5, items=[{"id": row["id"]}])
+    key = client.post("/api/training", json=data).json()["id"]
+    endpoint = f"/api/training/{key}"
+    assert client.post(endpoint + "/start").status_code == 403
+    config = json.loads(os.environ["STUDIO_TRAINING_DATASETS"])
+    config[str(account[0])]["songs"]["start"] = True
+    other = uuid.uuid4()
+    config[str(other)] = config[str(account[0])]
+    monkeypatch.setenv("STUDIO_TRAINING_DATASETS", json.dumps(config))
+    job = "1" * 32
+    output = f"flamoris-lora/{job}/adapter_123_steps_00001_.safetensors"
+    call = AsyncMock(side_effect=[dict(id=key, status="queued", job_id=job, private="secret"),
+                                 dict(id=key, status="completed", job_id=job, output=output, sha256="a"*64)])
+    client.app.state.gateway = SimpleNamespace(training=call)
+    assert client.post(endpoint + "/start").json() == dict(status="queued", job_id=job)
+    payload = call.call_args.args[0]
+    assert payload["manifest"]["parameters"]["steps"] == 123
+    assert payload["manifest"]["parameters"]["seconds"] == 5
+    assert client.get(endpoint + "/status").json()["output"] == output
+    account[0] = other
+    assert client.post(endpoint + "/start").status_code == 404
+    assert client.get(endpoint + "/status").status_code == 404
+    assert call.await_count == 2

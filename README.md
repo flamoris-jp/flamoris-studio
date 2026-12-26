@@ -1,6 +1,6 @@
 # FLAMORIS Studio
 
-[Image and YuE2 LoRA training intake](docs/LORA_INTAKE.md) supports account-scoped submissions for operator review.
+[Image and YuE2 LoRA training](docs/LORA_INTAKE.md) supports account-scoped review, GPU submission and verified weight receipts with a matching Controller.
 
 Version 1.7.7 shows Dropbox cleanup on receipt separately from the local staging grace period. Local capacity does not measure the Dropbox account balance.
 

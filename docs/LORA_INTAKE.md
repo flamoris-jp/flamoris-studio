@@ -1,9 +1,8 @@
 # LoRA training intake
 
-Studio records requests for operator review. It does not start a GPU, upload
-media, register shared definitions, install weights or call an MCP. Successful
-receipt does not imply a trained model. The current Controller rejects internal
-training submissions. YuE2 needs a separate trusted trainer.
+Save dataset records an immutable request. Start training is a separate explicit
+GPU action. Studio uses only authenticated Controller HTTP. Both services must
+grant access. Use Check status after navigation or a lost response.
 
 ## Configuration
 
@@ -18,8 +17,8 @@ any user-controlled ancestors. Keep these manifests private like the originals.
 
 ~~~json
 {"00000000-0000-0000-0000-000000000001":{
-  "Portraits":{"kind":"image","path":"/mnt/training/portraits"},
-  "Album":{"kind":"music","path":"/mnt/training/album"}
+  "Portraits":{"kind":"image","start":true,"path":"/mnt/training/portraits"},
+  "Album":{"kind":"music","start":true,"path":"/mnt/training/album"}
 }}
 ~~~
 
@@ -50,15 +49,27 @@ check recent receipts. Change the run name to intentionally repeat a request.
 The last 30 receipts are displayed per account. Plan operator retention before
 the 256-record limit. Moving records removes their replay protection.
 
-## Operator handoff
+## Start and monitor
 
-Read INBOX/OWNER_UUID/REQUEST_ID.json. Verify the owner and current grant,
-resolve dataset by label, verify all relative paths, byte counts and SHA-256
-again against the approved read-only mount. Stop on any change. Review rights,
-captions and shared recipe visibility. For lora-sheet-v1, parameters is the
-registration graph and sources[].media gives sheet, sheet2, etc. in order.
-Follow the Controller LORA_TRAINING guide using an authorized external operator.
-For yue2-lora-review, each sources entry binds media and available lyrics,
-style and notes by digest. Review parameters.allow_missing in the same order.
-This is an intake format, not a native YuE2 command. Keep an external execution
-ledger keyed by request ID and reconcile unknown submissions before any retry.
+Deploy the matching Generation Controller with training.start and training.status.
+Follow its docs/STUDIO_TRAINING.md for dataset grants, ComfyUI installation and
+storage. Keep start omitted or false on review-only folders. Never expose these
+internal HTTP operations publicly. The Controller must see the same immutable
+files, although absolute mount paths can differ.
+
+In Recent receipts, verify the run name, folder, count and settings. Start
+training submits that exact snapshot. The current screen polls queued and running
+jobs every eight seconds. After reloading, use Check status. A completed job
+shows the ComfyUI-relative adapter path and verified SHA-256. No automatic
+registration, copying, promotion or deletion takes place. A busy Controller
+can be tried again. If status is unknown, reconcile with the operator before
+making another run. A failed receipt is terminal. Use a new name after fixing
+the underlying problem.
+
+YuE2 trains acoustic adapters with one seeded 2–20 second window per song
+(default 8). Choose a window no longer than the shortest track. Text conditions
+the entire excerpt. Lyrics are not time-aligned. Markdown notes are checked
+for identity but not parsed. The semantic generator and score model are frozen.
+Rank 1–8, steps 1–1000, default rank 2 and 96 steps. Checkpoint approval is
+controlled by the native music profile. Review older requests before starting
+them. Music requests saved before these controls use the same defaults.

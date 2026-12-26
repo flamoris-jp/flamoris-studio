@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import stat
 import tempfile
 import uuid
@@ -57,6 +58,10 @@ class Images(RequestBase):
 
 class Music(RequestBase):
     kind: Literal["music"]
+    rank: int = Field(default=2, ge=1, le=8)
+    steps: int = Field(default=96, ge=1, le=1000)
+    seed: int = Field(default=42, ge=0, le=2**32 - 1)
+    seconds: int = Field(default=8, ge=2, le=20)
     items: list[Song] = Field(min_length=1, max_length=100)
 
 
@@ -187,19 +192,23 @@ def manifest(owner, data, config):
                       item if images else None)
             for role, stamp in row["stamps"].items()
         })
-    params = data.model_dump(include={"seed", "rank", "steps", "checkpoint", "resolution", "preview"})
+    params = data.model_dump(include={"seed", "rank", "steps", "seconds", "checkpoint", "resolution", "preview"})
     if images:
         params["crops"] = [dict(source=i, **pic.model_dump(exclude={"id"}))
                            for i, pic in enumerate(data.items, 1)]
     else:
         params["allow_missing"] = [song.allow_missing for song in data.items]
     return {"schema": 1, "owner": str(owner), "dataset": data.dataset, "name": data.name,
-            "kind": data.kind, "profile": "lora-sheet-v1" if images else "yue2-lora-review",
+            "kind": data.kind, "profile": "lora-sheet-v1" if images else "yue2-acoustic-v1",
             "parameters": params, "sources": sources}
 
 
 def receipt(record):
-    return {k: record[k] for k in ("id", "name", "kind", "created")} | {"count": len(record["sources"])}
+    return {k: record[k] for k in ("id", "name", "kind", "created", "dataset")} | {
+        "count": len(record["sources"]),
+        "settings": {k: v for k, v in record["parameters"].items()
+                     if k in {"rank", "steps", "seconds", "seed", "resolution", "checkpoint"}},
+    }
 
 
 def publish(folder, record):
@@ -224,12 +233,57 @@ def publish(folder, record):
 
 
 def mount_training(app, authenticated_user):
+    async def dispatch(key, owner, start):
+        folder, datasets = settings(owner)
+        if not re.fullmatch("[a-f0-9]{64}", key):
+            raise HTTPException(404)
+        path = folder / (key + ".json")
+        if not path.is_file() or path.is_symlink():
+            raise HTTPException(404)
+        record = json.loads(path.read_bytes())
+        record.pop("created")
+        if (record.pop("id") != key or record["owner"] != str(owner)
+                or hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest() != key):
+            raise HTTPException(404)
+        payload = {"owner": str(owner), "request_id": key}
+        if start:
+            config = datasets.get(record["dataset"], {})
+            if config.get("kind") != record["kind"] or config.get("start") is not True:
+                raise HTTPException(403)
+            payload["manifest"] = record
+        result = await app.state.gateway.training(payload, start=start)
+        states = {"not_started", "preparing", "queued", "running", "unknown", "failed",
+                  "cancelled", "completed"}
+        if not isinstance(result, dict) or result.get("id") != key or result.get("status") not in states:
+            raise HTTPException(502)
+        safe = {"status": result["status"]}
+        if re.fullmatch("[a-f0-9]{32}", str(result.get("job_id"))):
+            safe["job_id"] = result["job_id"]
+        if result.get("reason") in {"preflight", "rejected", "invalid_weights", "provider_busy",
+                                    "interrupted_before_submit"}:
+            safe["reason"] = result["reason"]
+        if result["status"] == "completed":
+            prefix = "flamoris-lora/" + safe.get("job_id", "") + "/adapter_"
+            if (not safe.get("job_id") or not re.fullmatch("[a-f0-9]{64}", str(result.get("sha256")))
+                    or not re.fullmatch(prefix + r"[0-9]+_steps_00001_\.safetensors", str(result.get("output")))):
+                raise HTTPException(502)
+            safe.update(output=result["output"], sha256=result["sha256"])
+        return safe
+
+    @app.post("/api/training/{key}/start")
+    async def start_run(key: str, owner: uuid.UUID = Depends(authenticated_user)):
+        return await dispatch(key, owner, True)
+
+    @app.get("/api/training/{key}/status")
+    async def status(key: str, owner: uuid.UUID = Depends(authenticated_user)):
+        return await dispatch(key, owner, False)
+
     @app.get("/api/training")
     def index(owner: uuid.UUID = Depends(authenticated_user)):
         folder, datasets = settings(owner)
         recent = sorted((receipt(json.loads(p.read_bytes())) for p in folder.glob("*.json")),
                         key=lambda row: row["created"], reverse=True)
-        return {"datasets": [{"name": k, "kind": v["kind"]} for k, v in datasets.items()],
+        return {"datasets": [{"name": k, "kind": v["kind"], "start": v.get("start") is True} for k, v in datasets.items()],
                 "recent": recent[:30]}
 
     @app.get("/api/training/sources")

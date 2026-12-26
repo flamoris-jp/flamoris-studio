@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import './training.css'
 
-type Dataset = { name: string; kind: 'image' | 'music' }
-type Receipt = Dataset & { id: string; created: string; count: number }
+type Dataset = { name: string; kind: 'image' | 'music'; start?: boolean }
+type Receipt = Dataset & { id: string; created: string; count: number; dataset: string; settings: Record<string, string | number> }
 type Index = { datasets: Dataset[]; recent: Receipt[] }
 type Source = { id: string; name: string; bytes: number; roles: string[] }
 type Row = Source & { selected: boolean; allow_missing: boolean; caption: string; x: number; y: number; side: number }
@@ -66,14 +66,17 @@ export default function Training({ active, csrf }: { active: boolean; csrf: stri
       checkpoint: fields.get('checkpoint'), preview: fields.get('preview'),
       rank: Number(fields.get('rank')), steps: Number(fields.get('steps')),
       seed: Number(fields.get('seed')), resolution: Number(fields.get('resolution')),
-    } : {}
+    } : {
+      rank: Number(fields.get('rank')), steps: Number(fields.get('steps')),
+      seed: Number(fields.get('seed')), seconds: Number(fields.get('seconds')),
+    }
     sending.current = true
     lock(true)
     tell('Verifying sources and saving request…')
     try {
       const result = await api.trainingSubmit<Receipt>({ kind, dataset, name: fields.get('name'), items, ...params }, csrf)
       setIndex(old => old && { ...old, recent: [result, ...old.recent.filter(r => r.id !== result.id)].slice(0, 30) })
-      tell('Received for review · ' + result.id)
+      tell('Ready for review · ' + result.id)
     } catch (e) {
       tell(errors[(e as {status: number}).status] || 'Receipt unknown. Check recent requests before submitting again.')
     } finally {
@@ -84,7 +87,7 @@ export default function Training({ active, csrf }: { active: boolean; csrf: stri
 
   return <section className="training">
     <h2>Image &amp; YuE2</h2>
-    <p>Submit a dataset for operator review. Training starts separately.</p>
+    <p>Save a verified dataset, then start GPU training from its receipt.</p>
     <form onSubmit={submit}>
       <fieldset disabled={busy}>
         <label>Dataset<select value={dataset} onChange={e => { choose(e.target.value); setRows([]); tell('') }}>
@@ -105,6 +108,15 @@ export default function Training({ active, csrf }: { active: boolean; csrf: stri
             </div>
             <p>One square crop per image in source pixels. Captions and preview cannot contain slashes or colons.</p>
           </>}
+          {!image && <>
+            <p>YuE2 acoustic LoRA · One seeded excerpt per track, conditioned on style and lyrics. The semantic model stays frozen. Markdown notes are not used as lyrics.</p>
+            <div className="training-options">
+              <label>Seconds per track<input name="seconds" type="number" min={2} max={20} defaultValue={8} required /></label>
+              <label>Rank<input name="rank" type="number" min={1} max={8} defaultValue={2} required /></label>
+              <label>Steps<input name="steps" type="number" min={1} max={1000} defaultValue={96} required /></label>
+              <label>Seed<input name="seed" type="number" min={0} max={4294967295} defaultValue={42} required /></label>
+            </div>
+          </>}
           <button type="button" onClick={() => setRows(rows.map((r,i) => ({ ...r, selected: i < limit })))}>Select first {Math.min(limit, rows.length)}</button>
           <button type="button" onClick={() => setRows(rows.map(r => ({ ...r, selected: false })))}>Clear</button>
           <div className="training-list">
@@ -121,12 +133,57 @@ export default function Training({ active, csrf }: { active: boolean; csrf: stri
                 onChange={e => update(r.id, { allow_missing: e.target.checked })} /> Include with missing metadata</label>)}
             </article>)}
           </div>
-          <button type="submit" className="primary">{busy ? 'Verifying…' : 'Submit for review'} · {selected.length}/{limit}</button>
+          <button type="submit" className="primary">{busy ? 'Verifying…' : 'Save dataset'} · {selected.length}/{limit}</button>
         </div>}
       </fieldset>
     </form>
     <p role="status">{note}</p>
     <h3>Recent receipts</h3>
-    {index?.recent.map(r => <article key={r.id}>{r.name} · {r.kind === 'image' ? 'Image' : 'YuE2'} · {r.count} files · {new Date(r.created).toLocaleString()}<br/><code>{r.id}</code></article>)}
+    {index?.recent.map(r => <Run key={r.id} receipt={r} active={active} csrf={csrf}
+      enabled={index.datasets.some(d => d.name === r.dataset && d.kind === r.kind && d.start)} />)}
   </section>
+}
+
+type Result = { status: string; job_id?: string; output?: string; sha256?: string; reason?: string }
+function Run({ receipt: r, active, enabled, csrf }: { receipt: Receipt; active: boolean; enabled: boolean; csrf: string }) {
+  const [result, setResult] = useState<Result>()
+  const [waiting, wait] = useState(false)
+  const [message, tell] = useState('')
+  const pending = useRef(false)
+  async function run(start: boolean) {
+    if (pending.current || !active || (start && !enabled)) return
+    pending.current = true
+    wait(true)
+    tell(start ? 'Checking sources and reserving GPU…' : 'Checking status…')
+    try {
+      const response = start ? await api.trainingStart<Result>(r.id, csrf) : await api.trainingStatus<Result>(r.id)
+      setResult(response)
+      tell(response.status === 'unknown' ? 'Awaiting operator reconciliation. Do not resubmit.' : '')
+    } catch (e) {
+      if ((e as {status: number}).status === 409) tell('GPU busy. Try again when the current job finishes.')
+      else {
+        setResult({ status: 'unknown' })
+        tell('Check status before trying again. Verify Controller access with the operator.')
+      }
+    } finally {
+      pending.current = false
+      wait(false)
+    }
+  }
+  useEffect(() => {
+    if (!active || !['preparing','queued','running'].includes(result?.status ?? '')) return
+    const timer = setInterval(() => void run(false), 8000)
+    return () => clearInterval(timer)
+  }, [active, result?.status])
+  return <article>
+    <strong>{r.name}</strong> · {r.kind === 'image' ? 'Image' : 'YuE2'} · {r.dataset} · {r.count} files · {new Date(r.created).toLocaleString()}
+    <p>{Object.entries(r.settings ?? {}).map(([k,v]) => k + ' ' + v).join(' · ')}</p>
+    <code>{r.id}</code><br/>
+    {enabled && (!result || result.status === 'not_started') &&
+      <button className="primary" disabled={waiting} onClick={() => void run(true)}>Start training</button>}
+    {!enabled && <small>Training disabled for this folder. </small>}
+    <button disabled={waiting} onClick={() => void run(false)}>Check status</button>
+    <div role="status">{message || result?.status} {result?.reason} {result?.job_id}</div>
+    {result?.output && <p>Saved · {result.output}<br/>SHA-256 · {result.sha256}</p>}
+  </article>
 }
