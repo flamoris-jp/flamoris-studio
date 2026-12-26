@@ -1,4 +1,8 @@
-# Studio 1.7.7
+# Studio 1.8.0
 
-Logs now distinguishes receipt-triggered Dropbox cleanup in Files 0.5.3 from
-the local staging grace period. Capacity checks describe local admission only.
+LoRA Training defaults to SheetSage2 batch transcription, score review and
+experimental YuE2 composer training for music. Use verified weights to compose
+ABC and export MIDI in the browser. Image and acoustic training remain available.
+Requires matching Controller 2.10.0 and private grants. See docs/LORA_INTAKE.md.
+Optional singing LoRA and private 8–30 second auditions require the matching
+Controller singing grant, updated custom nodes and reviewed local resources.

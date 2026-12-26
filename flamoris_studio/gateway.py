@@ -96,6 +96,10 @@ class GenerationGateway:
             "workflows.build",
             "workflows.save",
             "jobs.submit",
+            "training.start",
+            "training.status",
+            "training.score",
+            "training.audio",
             "jobs.status",
             "jobs.external.list",
             "jobs.external.wait",
@@ -142,7 +146,8 @@ class GenerationGateway:
                 .lower()
             )
             if binary:
-                if media_type not in {"image/png", "image/jpeg", "image/webp"}:
+                allowed = {"audio/wav"} if name=="training.audio" else {"image/png", "image/jpeg", "image/webp"}
+                if media_type not in allowed:
                     raise GatewayError("upstream_failure")
             elif media_type != "application/json":
                 if response.status_code == 404 and name in {
@@ -202,9 +207,13 @@ class GenerationGateway:
             # including connection setup, headers, streaming and cleanup.
             with upstream("generation", name) as diagnostic:
                 async with asyncio.timeout(timeout), self._connection() as http:
-                    return await self._exchange(
-                        http, name, args, timeout, max_bytes=max_bytes, diagnostic=diagnostic
-                    )
+                    try:
+                        return await self._exchange(
+                            http, name, args, timeout, max_bytes=max_bytes, diagnostic=diagnostic
+                        )
+                    except httpx2.DecodingError as exc:
+                        # An invalid encoded response can fail before headers are exposed.
+                        raise GatewayError("upstream_failure") from exc
         except GatewayError as exc:
             if name in {"assets.get", "assets.prepare", "assets.read"}:
                 logging.getLogger(__name__).warning(
@@ -217,6 +226,19 @@ class GenerationGateway:
         except Exception as exc:
             # This includes ambiguous jobs.submit failures. Never retry or fall back.
             raise GatewayError("unavailable") from exc
+
+    async def training_audio(self, payload):
+        data, _ = await self._call("training.audio", payload, timeout=90, max_bytes=6*1024**2)
+        if data[:4]!=b"RIFF" or data[8:12]!=b"WAVE":
+            raise GatewayError("upstream_failure")
+        return data
+
+    async def training_score(self, payload):
+        return await self._json("training.score", payload)
+
+    async def training(self, payload, *, start=False):
+        return await self._call("training.start" if start else "training.status", payload,
+                                timeout=330 if start else 100)
 
     async def _json(self, name: str, args: dict | None = None) -> dict:
         data = await self._call(name, args)

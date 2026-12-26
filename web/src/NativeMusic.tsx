@@ -1,3 +1,4 @@
+import MidiExport from './MidiExport'
 import { useEffect, useRef, useState } from 'react'
 import { api, HTTPFailure, type Execution, type Asset } from './api'
 import { ResultPreview } from './Gallery'
@@ -87,13 +88,14 @@ export default function NativeMusic({ csrf, accountKey, execution, onExecution, 
     }}>
       <label>Music operation<select aria-label="Native Music operation" disabled={locked} value={operation} onChange={event => setOperation(event.target.value as typeof operation)}><option value="compose">Compose ABC</option><option value="generate">Generate music</option></select></label>
       <YuE2NativeControls draft={draft} limits={limits} compositionOnly={operation === 'compose'} disabled={locked} onChange={setDraft} />
+      {draft.score_source === "provided" && draft.abc.trim() && <MidiExport abc={draft.abc} includeABC />}
       <button className="primary" disabled={locked}>{operation === 'compose' ? 'Compose ABC' : 'Generate native music'}</button>
     </form>
     {pending && <button type="button" disabled={busy} onClick={() => recover(pending)}>Check native request</button>}
     {error && <p role="alert">{error}</p>}
     {execution && <div className="results"><h3>Native Music result</h3><p>{execution.state}</p>
       {['queued','running','cancel_requested','unknown'].includes(execution.state) && <button onClick={async () => { const version = epoch.current; try { const value = await api.cancel(execution.id, csrf); if (current(version)) onExecution(value) } catch { if (current(version)) setError('Cancellation unconfirmed.') } }}>Cancel native Music</button>}
-      {execution.state === 'completed' && <><button onClick={async () => { const version = epoch.current; try { const value = await api.result(execution.id); if (current(version)) onExecution(value) } catch { if (current(version)) setError('Result unavailable.') } }}>Refresh native result</button>{execution.assets.map(asset => <article key={asset.id}><ResultPreview item={asset} /><a href={asset.downloadUrl}>Download {asset.mimeType === 'text/vnd.abc' ? 'ABC' : asset.mimeType === 'audio/wav' ? 'WAV' : 'metadata'}</a>{asset.mimeType === 'text/vnd.abc' && <button type="button" disabled={locked} onClick={() => { void loadScore(asset) }}>Edit this ABC</button>}</article>)}</>}
+      {execution.state === 'completed' && <><button onClick={async () => { const version = epoch.current; try { const value = await api.result(execution.id); if (current(version)) onExecution(value) } catch { if (current(version)) setError('Result unavailable.') } }}>Refresh native result</button>{execution.assets.map(asset => <article key={asset.id}><ResultPreview item={asset} /><a href={asset.downloadUrl}>Download {asset.mimeType === 'text/vnd.abc' ? 'ABC' : asset.mimeType === 'audio/wav' ? 'WAV' : 'metadata'}</a>{asset.mimeType === 'text/vnd.abc' && <><MidiExport abc={() => api.nativeMusicScore(asset.executionId, asset.id)} /><button type="button" disabled={locked} onClick={() => { void loadScore(asset) }}>Edit this ABC</button></>}</article>)}</>}
     </div>}
   </section>
 }

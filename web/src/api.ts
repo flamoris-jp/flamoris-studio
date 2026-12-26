@@ -202,6 +202,13 @@ export type DiagnosticEvent = {
 export type DiagnosticPage = { items: DiagnosticEvent[]; nextCursor: number | null; canViewAll: boolean; scope: string }
 export type DiagnosticQuery = { requestId?: string; level?: string; component?: string; before?: number; scope?: string }
 export const api = {
+  trainingScore: <T>(id: string, i: number) => request<T>('/api/training/' + id + '/scores/' + i),
+  trainingDerive: <T>(id: string, data: unknown, csrf: string) => post<T>('/api/training/' + id + '/derive', data, csrf),
+  trainingStart: <T>(id: string, csrf: string) => post<T>('/api/training/' + id + '/start', {}, csrf),
+  trainingStatus: <T>(id: string) => request<T>('/api/training/' + id + '/status'),
+  trainingIndex: <T>() => request<T>('/api/training'),
+  trainingSources: <T>(dataset: string, kind: string) => request<T>('/api/training/sources?' + new URLSearchParams({dataset, kind})),
+  trainingSubmit: <T>(data: unknown, csrf: string) => post<T>('/api/training', data, csrf),
   sharedMedia: <T>(action:string, payload:unknown, csrf:string) => post<T>("/api/generation/media",{action,payload},csrf),
   exchangeUsage: () => request<ExchangeUsage>('/api/diagnostics/exchange'),
   logs: (query: DiagnosticQuery = {}) => request<DiagnosticPage>(`/api/diagnostics/logs?${new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined && value !== '').map(([key, value]) => [key, String(value)]))}`),
