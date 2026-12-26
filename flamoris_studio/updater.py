@@ -40,7 +40,7 @@ def inspect_domain(config, resources):
 
 
 def factory(config):
-    return ApplicationOwner(config, "flamoris-studio", "1.7.7", inspect_domain)
+    return ApplicationOwner(config, "flamoris-studio", "1.8.0", inspect_domain)
 
 
 def main():

@@ -1,4 +1,5 @@
-# Studio 1.7.7
+# Studio 1.8.0
 
-Logs now distinguishes receipt-triggered Dropbox cleanup in Files 0.5.3 from
-the local staging grace period. Capacity checks describe local admission only.
+LoRA Training adds per-account dataset review and explicit GPU submission for
+images and experimental YuE2 acoustic adapters. See docs/LORA_INTAKE.md for
+storage and grants. Requires Controller 2.10.0 for start and status.
