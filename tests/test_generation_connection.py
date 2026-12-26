@@ -337,3 +337,19 @@ async def test_absolute_deadline_also_bounds_connection_setup(monkeypatch):
     with pytest.raises(GatewayError) as error:
         await gateway._call("jobs.submit", timeout=0.03)
     assert error.value.code == "unavailable" and opened == []
+
+
+@pytest.mark.asyncio
+async def test_training_rejects_corrupt_response_without_retry(monkeypatch):
+    gateway = GenerationGateway()
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx2.Response(200, headers={"content-encoding": "gzip"}, content=b"x")
+
+    connect(monkeypatch, gateway, handler)
+    with pytest.raises(GatewayError) as error:
+        await gateway.training({"request_id": "fixture"}, start=True)
+    assert error.value.code == "upstream_failure"
+    assert calls == ["/api/v1/generation/training.start"]

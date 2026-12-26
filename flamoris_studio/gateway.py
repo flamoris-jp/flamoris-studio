@@ -204,9 +204,13 @@ class GenerationGateway:
             # including connection setup, headers, streaming and cleanup.
             with upstream("generation", name) as diagnostic:
                 async with asyncio.timeout(timeout), self._connection() as http:
-                    return await self._exchange(
-                        http, name, args, timeout, max_bytes=max_bytes, diagnostic=diagnostic
-                    )
+                    try:
+                        return await self._exchange(
+                            http, name, args, timeout, max_bytes=max_bytes, diagnostic=diagnostic
+                        )
+                    except httpx2.DecodingError as exc:
+                        # An invalid encoded response can fail before headers are exposed.
+                        raise GatewayError("upstream_failure") from exc
         except GatewayError as exc:
             if name in {"assets.get", "assets.prepare", "assets.read"}:
                 logging.getLogger(__name__).warning(
