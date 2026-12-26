@@ -20,6 +20,7 @@ from sqlalchemy import delete, or_, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from .training import mount_training
 from .auth import COOKIE, CSRF_COOKIE, DUMMY_PASSWORD_HASH, authenticated_user, clear_session, current_user, database, digest, hasher, new_csrf, require_csrf, start_session
 from .db import Asset, Execution, ExecutionInput, ExternalAssetClaim, ExternalImport, ImagePreference, ImageStyle, LoginSession, User, make_session_factory, now
 from .gateway import GatewayError, GenerationGateway
@@ -309,6 +310,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
     app.state.diagnostic_client_reports = {}
     configure_logging()
     mount_diagnostics(app)
+    mount_training(app, authenticated_user)
     mount_input_uploads(app)
     app.state.download_slots = asyncio.Semaphore(2)
     app.state.preview_admission = PreviewAdmission(app.state.download_slots)
@@ -343,7 +345,7 @@ def create_app(session_factory=None, gateway=None, thumbnails=None):
             except HTTPException:
                 return JSONResponse({"error": "Invalid request token."}, status_code=403)
         response = await call_next(request)
-        if request.url.path.startswith(("/api/assistant/", "/api/intelligence/", "/api/generation/inputs", "/api/generation/speech/", "/api/generation/music/", "/api/generation/video/", "/api/generation/voice/", "/api/generation/external-import")):
+        if request.url.path.startswith(("/api/training", "/api/assistant/", "/api/intelligence/", "/api/generation/inputs", "/api/generation/speech/", "/api/generation/music/", "/api/generation/video/", "/api/generation/voice/", "/api/generation/external-import")):
             response.headers["Cache-Control"] = "private, no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
         return response

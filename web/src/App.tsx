@@ -1,3 +1,4 @@
+import Training from './Training'
 import LocalWait from './LocalWait'
 import { StudioContext, type Direction, type Transfer } from './Direction'
 import NanoBanana from './NanoBanana'
@@ -15,7 +16,7 @@ import Video from './Video'
 import Voice from './Voice'
 import Speech, { initialSpeechDraft, type SpeechDraft } from './Speech'
 
-const sections = ['Image', 'Video', 'Assistant', 'Intelligence', 'Music', 'Speech', 'Voice Conversion', 'Assets'] as const
+const sections = ['Image', 'Video', 'Assistant', 'Intelligence', 'Music', 'Speech', 'Voice Conversion', 'LoRA Training', 'Assets'] as const
 type ImageForm = ImageSettings & { sampler: string; scheduler: string; denoise: number; loras: NonNullable<ImageSettings['loras']> }
 type OptionalWorkflowFields = 'steps' | 'cfg' | 'sampler' | 'scheduler' | 'denoise'
 export type DeclaredImageSubmission = { workflowId: string; workflowKind: string; definitionVersion: number; definitionDigest: string; additionalParameters: Record<string, unknown>; imageInputs: Record<string, string> }
@@ -267,6 +268,7 @@ export default function App() {
       onFrameAvailability={setCanOfferFrame} frameOffer={frameOffer} onDismissFrame={() => setFrameOffer(null)}
       execution={videoExecution} onExecution={setVideoExecution} authorized={() => !signingOut.current} /></div>
     <div hidden={section !== 'Voice Conversion'}><Voice key={session.accountKey ?? session.userName} csrf={session.csrfToken} accountKey={session.accountKey ?? session.userName ?? ''} execution={voiceExecution} onExecution={setVoiceExecution} authorized={() => !signingOut.current} /></div>
+    <div hidden={section !== 'LoRA Training'}><Training key={session.accountKey ?? session.userName} active={section === 'LoRA Training'} csrf={session.csrfToken} /></div>
     {section === 'Voice Conversion' || section === 'Intelligence' || section === 'Speech' || section === 'Music' || section === 'Video' ? null : section === 'Logs' ? <Logs key={session.accountKey ?? session.userName} initialRequestId={logReference} /> : section === 'Account' ? <AccountSettings session={session} onChanged={setSession} /> : section === 'Assets' ? <Gallery csrf={session.csrfToken} onUseSettings={useSettings} /> : section === 'Assistant' ? <Assistant key={session.accountKey ?? session.userName} accountKey={session.accountKey ?? session.userName ?? ''} csrf={session.csrfToken} initiallyOpen /> : null}
     <div hidden={section !== 'Image'}><div className="workbench">
       <MediaStage csrf={session.csrfToken} key={session.accountKey ?? session.userName} kind="image" active={section === 'Image'} execution={execution}

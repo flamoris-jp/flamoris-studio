@@ -1,0 +1,247 @@
+"""Account-scoped LoRA intake. Only the trusted trainer may execute a request."""
+import contextlib
+import hashlib
+import json
+import os
+import stat
+import tempfile
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import Depends, HTTPException
+from PIL import Image
+from pydantic import BaseModel, ConfigDict, Field
+
+MIB = 1024**2
+EXTENSIONS = {"image": {".png", ".jpg", ".jpeg", ".webp"}, "music": {".wav", ".mp3", ".flac"}}
+Label = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[\p{L}\p{N}][\p{L}\p{N} ._()-]*$")]
+Caption = Annotated[str, Field(min_length=1, max_length=512, pattern=r"^[^$\\:/\x00-\x1f\s][^\\/:\x00-\x1f]*$")]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+
+
+class Selection(Strict):
+    id: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class Picture(Selection):
+    caption: Caption
+    x: int = Field(ge=0, le=4095)
+    y: int = Field(ge=0, le=4095)
+    side: int = Field(ge=32, le=2048)
+
+
+class Song(Selection):
+    allow_missing: bool = False
+
+
+class RequestBase(Strict):
+    dataset: Label
+    name: Label
+
+
+class Images(RequestBase):
+    rank: int = Field(ge=1, le=4)
+    steps: int = Field(ge=1, le=480)
+    seed: int = Field(ge=0, le=2**32 - 1)
+    kind: Literal["image"]
+    items: list[Picture] = Field(min_length=1, max_length=32)
+    checkpoint: str = Field(min_length=1, max_length=256, pattern=r"^[^/\\:\x00-\x1f]+\.safetensors$")
+    resolution: Literal[256, 512, 768, 1024]
+    preview: Caption
+
+
+class Music(RequestBase):
+    kind: Literal["music"]
+    items: list[Song] = Field(min_length=1, max_length=100)
+
+
+def settings(owner):
+    try:
+        root = Path(os.environ["STUDIO_TRAINING_INBOX"])
+        folders = json.loads(os.environ["STUDIO_TRAINING_DATASETS"]).get(str(owner))
+        if root.is_absolute() and root.is_dir() and isinstance(folders, dict) and folders:
+            return root / str(owner), folders
+    except (KeyError, ValueError, AttributeError, OSError):
+        pass
+    raise HTTPException(403, "Training intake is not configured for this account.")
+
+
+def inventory(config, kind):
+    if not config or config.get("kind") != kind:
+        raise HTTPException(404)
+    root = Path(config["path"])
+    if not root.is_absolute() or root.is_symlink() or not root.is_dir():
+        raise HTTPException(503)
+    # Operator-controlled mounts. Never resolve a browser-supplied path.
+    files = {}
+    for sub in (["", "Tracks", "Lyrics"] if kind == "music" else [""]):
+        folder = root / sub
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        for path in folder.iterdir():
+            if path.name.startswith(".") or path.is_symlink() or not path.is_file():
+                continue
+            files[path.relative_to(root).as_posix()] = path
+            if len(files) > 2000:
+                raise HTTPException(413)
+    rows = {}
+    for key, path in sorted(files.items()):
+        if key.startswith("Lyrics/") or path.suffix.lower() not in EXTENSIONS[kind]:
+            continue
+        sources = {"media": key}
+        if kind == "music":
+            for role, candidate in (("lyrics", path.stem + "_Lyrics.txt"),
+                                    ("style", path.stem + "_Style.txt"),
+                                    ("notes", "Lyrics/" + path.stem + ".md")):
+                if candidate in files:
+                    sources[role] = candidate
+        stamps = {}
+        for role, filename in sources.items():
+            info = files[filename].stat(follow_symlinks=False)
+            stamps[role] = (filename, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino)
+        token = hashlib.sha256(json.dumps(stamps).encode()).hexdigest()
+        rows[token] = {"id": token, "name": key, "bytes": stamps["media"][1],
+                       "roles": list(sources), "stamps": stamps}
+    return root, rows
+
+
+@contextlib.contextmanager
+def open_source(root, filename):
+    # A Tracks or Lyrics directory may have been replaced after enumeration.
+    with contextlib.ExitStack() as stack:
+        directory = None
+        for part in (root, *Path(filename).parts[:-1]):
+            directory = os.open(part, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY, dir_fd=directory)
+            stack.callback(os.close, directory)
+        fd = os.open(Path(filename).name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            yield stream
+
+
+def pin(root, stamp, limit, image=None):
+    filename, size, *_ = stamp
+    if not 0 < size <= limit:
+        raise HTTPException(413)
+    with open_source(root, filename) as stream:
+        def check():
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or stamp != (
+                filename, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino
+            ):
+                raise HTTPException(409)
+        check()
+        if not image:
+            header = stream.read(12)
+            ext = Path(filename).suffix.lower()
+            if ext in (".txt", ".md"):
+                try:
+                    stream.seek(0)
+                    if not stream.read(limit + 1).decode("utf-8-sig").strip():
+                        raise HTTPException(422)
+                except UnicodeDecodeError:
+                    raise HTTPException(422) from None
+            elif not (
+                (ext == ".wav" and header[:4] in (b"RIFF", b"RF64") and header[8:] == b"WAVE")
+                or (ext == ".flac" and header.startswith(b"fLaC"))
+                or (ext == ".mp3" and (header.startswith(b"ID3")
+                    or (len(header) >= 2 and header[0] == 255 and header[1] & 224 == 224)))
+            ):
+                raise HTTPException(422)
+            stream.seek(0)
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if image:
+            stream.seek(0)
+            try:
+                with Image.open(stream, formats=["PNG", "JPEG", "WEBP"]) as im:
+                    if (max(im.size) > 4096 or image.x + image.side > im.width
+                            or image.y + image.side > im.height or getattr(im, "is_animated", False)):
+                        raise HTTPException(422)
+                    im.load()
+            except (OSError, ValueError, Image.DecompressionBombError):
+                raise HTTPException(422) from None
+        check()
+    return {"path": filename, "size_bytes": size, "sha256": "sha256:" + digest}
+
+
+def manifest(owner, data, config):
+    root, rows = inventory(config, data.kind)
+    if len({item.id for item in data.items}) != len(data.items):
+        raise HTTPException(422)
+    images = isinstance(data, Images)
+    selected = [rows.get(item.id) for item in data.items]
+    if not all(selected):
+        raise HTTPException(409)
+    if sum(row["bytes"] for row in selected) > (128 if images else 8192) * MIB:
+        raise HTTPException(413)
+    sources = []
+    for item, row in zip(data.items, selected):
+        if not images and not item.allow_missing and not {"lyrics", "style"} <= set(row["roles"]):
+            raise HTTPException(422)
+        sources.append({
+            role: pin(root, stamp, (8 if images else 1024 if role == "media" else 1) * MIB,
+                      item if images else None)
+            for role, stamp in row["stamps"].items()
+        })
+    params = data.model_dump(include={"seed", "rank", "steps", "checkpoint", "resolution", "preview"})
+    if images:
+        params["crops"] = [dict(source=i, **pic.model_dump(exclude={"id"}))
+                           for i, pic in enumerate(data.items, 1)]
+    else:
+        params["allow_missing"] = [song.allow_missing for song in data.items]
+    return {"schema": 1, "owner": str(owner), "dataset": data.dataset, "name": data.name,
+            "kind": data.kind, "profile": "lora-sheet-v1" if images else "yue2-lora-review",
+            "parameters": params, "sources": sources}
+
+
+def receipt(record):
+    return {k: record[k] for k in ("id", "name", "kind", "created")} | {"count": len(record["sources"])}
+
+
+def publish(folder, record):
+    # Atomic create-only publication. Identical requests reconcile even after a lost response.
+    key = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+    target = folder / (key + ".json")
+    folder.mkdir(mode=0o700, exist_ok=True)
+    if target.exists():
+        return receipt(json.loads(target.read_bytes()))
+    if sum(1 for _ in folder.glob("*.json")) >= 256:
+        raise HTTPException(429)
+    record = dict(record, id=key, created=datetime.now(timezone.utc).isoformat())
+    with tempfile.NamedTemporaryFile(dir=folder) as tmp:
+        tmp.write(json.dumps(record, ensure_ascii=False).encode())
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        try:
+            os.link(tmp.name, target)
+        except FileExistsError:
+            return receipt(json.loads(target.read_bytes()))
+    return receipt(record)
+
+
+def mount_training(app, authenticated_user):
+    @app.get("/api/training")
+    def index(owner: uuid.UUID = Depends(authenticated_user)):
+        folder, datasets = settings(owner)
+        recent = sorted((receipt(json.loads(p.read_bytes())) for p in folder.glob("*.json")),
+                        key=lambda row: row["created"], reverse=True)
+        return {"datasets": [{"name": k, "kind": v["kind"]} for k, v in datasets.items()],
+                "recent": recent[:30]}
+
+    @app.get("/api/training/sources")
+    def sources(dataset: Label, kind: Literal["image", "music"], owner: uuid.UUID = Depends(authenticated_user)):
+        _, datasets = settings(owner)
+        _, rows = inventory(datasets.get(dataset), kind)
+        return [{k: v for k, v in row.items() if k != "stamps"} for row in rows.values()]
+
+    @app.post("/api/training")
+    def submit(data: Images | Music, owner: uuid.UUID = Depends(authenticated_user)):
+        folder, datasets = settings(owner)
+        try:
+            return publish(folder, manifest(owner, data, datasets.get(data.dataset)))
+        except OSError:
+            raise HTTPException(503) from None
