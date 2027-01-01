@@ -2,6 +2,8 @@
 
 Version 1.8.0 [Image and YuE2 LoRA training](docs/LORA_INTAKE.md) supports account-scoped image training, SheetSage2 batches, YuE2 composer LoRA, ABC to MIDI export and optional acoustic training with a matching Controller.
 
+> **LoRA training rights** — Use only images, recordings, lyrics, scores, and other material you have the right to use for AI training. Permission to publish or monetize a work does not by itself grant permission to train on it. Check the applicable licenses, service terms, and contributor permissions before submitting a dataset. Leave out any material whose training rights are unclear.
+
 Version 1.7.7 shows Dropbox cleanup on receipt separately from the local staging grace period. Local capacity does not measure the Dropbox account balance.
 
 Version 1.7.6 adds Files exchange capacity under Logs for STUDIO_DIAGNOSTICS_OPERATORS. Configure STUDIO_FILES_ORIGIN and STUDIO_FILES_TOKEN as in docs/NANO_BANANA.md. Requires the private Files 0.5.2 GET /api/v1/exchange/usage route. Refresh to recheck local admission limits.
