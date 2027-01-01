@@ -5,14 +5,13 @@ Imports DTO/control specifications only; never Controller runtime/provider code.
 import re
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from flamoris_generation_controller.yue2_native_parameters import NativeYuE2Parameters
-from flamoris_generation_controller.yue2_native_descriptor import native_yue2_controls
+from flamoris_generation_controller.yue2_native_descriptor import NATIVE_YUE2_SOURCE_REVISIONS,native_yue2_controls
 from flamoris_generation_controller.yue2_native_graph import NativeYuE2Policy
 from .gateway import GatewayError
 from .speech_contract import exact
 
 TEMPLATES = {'compose':'music-compose','generate':'music-native-generate'}
 OPERATIONS = {'compose':'music.compose','generate':'music.native.generate'}
-SOURCE = 'c21722a1c0b596629d055ac5f55490f42859ecdb'
 
 
 class Limits(BaseModel):
@@ -44,7 +43,7 @@ def qualified(catalog,caps,health):
     entries,routes=catalog.get('descriptors'),caps.get('capabilities')
     if any(type(x) is not list or len(x)>128 for x in (entries,routes)):
         return unavailable
-    result=dict(unavailable); common=None
+    result=dict(unavailable); common=None; common_revision=None
     try:
         for operation,template in TEMPLATES.items():
             matching=[x for x in entries if type(x) is dict and x.get('id')==template]
@@ -56,15 +55,15 @@ def qualified(catalog,caps,health):
                 approved_samplers=frozenset(limits['samplers']),approved_schedulers=frozenset(limits['schedulers']),approved_checkpoints={'catalog'})
             controls={**native_yue2_controls(policy),'status':'configured-contract','submittable':True}
             proof=desc.get('native_music')
-            if type(proof) is not dict or set(proof)!={'profile','source_revision','profile_digest'} or proof.get('profile')!='yue2-comfy-v1' or proof.get('source_revision')!=SOURCE or type(proof.get('profile_digest')) is not str or not re.fullmatch(r'[a-f0-9]{64}',proof['profile_digest']): continue
+            if type(proof) is not dict or set(proof)!={'profile','source_revision','profile_digest'} or proof.get('profile')!='yue2-comfy-v1' or proof.get('source_revision') not in NATIVE_YUE2_SOURCE_REVISIONS or type(proof.get('profile_digest')) is not str or not re.fullmatch(r'[a-f0-9]{64}',proof['profile_digest']): continue
             expected={'id':template,'kind':'native','metadata_schema_version':2,'schema_version':15,'version':1,
                 'provider_id':'comfyui-music','capability_id':OPERATIONS[operation],'qualification':'configured-comfy-contract',
                 'parameters':NativeYuE2Parameters.model_json_schema(),'input_roles':[],'output_roles':roles(operation),
                 'readiness':{'status':'not-attested'},'controls':controls,'limits':limits}
             if not all(exact(desc.get(k),v) for k,v in expected.items()) or route.get('available') is not True or route.get('provider_id')!='comfyui-music' or route.get('runtime_id')!='comfyui' or not exact(route.get('workflow_templates'),[template]): continue
             identity={'limits':limits,'profile_digest':proof['profile_digest']}
-            if common is not None and common!=identity: return unavailable
-            common=identity;result[operation]=True
+            if common is not None and (common!=identity or common_revision!=proof['source_revision']): return unavailable
+            common=identity;common_revision=proof['source_revision'];result[operation]=True
         return {**result,**(common or {})}
     except (ValueError,TypeError,KeyError):
         return unavailable

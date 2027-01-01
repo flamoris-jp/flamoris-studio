@@ -10,21 +10,32 @@ from flamoris_studio.gateway import GatewayError
 from test_studio import clients,register
 
 
-def contract():
-    config=NativeMusicConfig(source_revision='c21722a1c0b596629d055ac5f55490f42859ecdb',checkpoint='synthetic.safetensors',checkpoint_sha256='a'*64,node_manifest='sha256:'+'b'*64)
+REVISIONS = ('c21722a1c0b596629d055ac5f55490f42859ecdb','c194dd00cd42aa18d9dbf27d977bf6b85d9ea565')
+
+
+def contract(revision=REVISIONS[0]):
+    config=NativeMusicConfig(source_revision=revision,checkpoint='synthetic.safetensors',checkpoint_sha256='a'*64,node_manifest='sha256:'+'b'*64)
     descriptors=[native_music_descriptor(config,t) for t in ('music-compose','music-native-generate')]
     caps={'capabilities':[{'id':d['capability_id'],'provider_id':'comfyui-music','runtime_id':'comfyui','workflow_templates':[d['id']],'available':True} for d in descriptors]}
     return config,{'descriptors':descriptors},caps
 
 
-def test_matched_native_music_contract_and_manifest_tampering():
-    config,catalog,caps=contract();health={'healthy':True}
+@pytest.mark.parametrize('revision',REVISIONS)
+def test_matched_native_music_contract_and_manifest_tampering(revision):
+    config,catalog,caps=contract(revision);health={'healthy':True}
     checked=qualified(catalog,caps,health)
     assert checked['compose'] is checked['generate'] is True and checked['profile_digest']==config.digest
     for name,value in [('schema_version',5),('provider_id','yue2'),('parameters',{}),('controls',{}),('readiness',{'status':'passed'})]:
         changed=copy.deepcopy(catalog)
         for entry in changed['descriptors']:entry[name]=value
         assert qualified(changed,caps,health)=={'compose':False,'generate':False}
+    for invalid in ('0'*40,revision[:12],revision.upper(),[],None):
+        changed=copy.deepcopy(catalog)
+        for entry in changed['descriptors']:entry['native_music']['source_revision']=invalid
+        assert qualified(changed,caps,health)=={'compose':False,'generate':False}
+    mixed=copy.deepcopy(catalog)
+    mixed['descriptors'][1]['native_music']['source_revision']=next(r for r in REVISIONS if r!=revision)
+    assert qualified(mixed,caps,health)=={'compose':False,'generate':False}
     duplicate=copy.deepcopy(catalog);duplicate['descriptors']*=2
     assert qualified(duplicate,caps,health)=={'compose':False,'generate':False}
 

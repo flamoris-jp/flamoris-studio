@@ -23,9 +23,10 @@ from flamoris_studio.gateway import GenerationGateway,GatewayError
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('operation,score_source',[('compose','generate'),('generate','generate'),('generate','provided'),('generate','off')])
-async def test_native_music_gateway_controller_complete_and_download(tmp_path,monkeypatch,operation,score_source):
+@pytest.mark.parametrize('revision',['c21722a1c0b596629d055ac5f55490f42859ecdb','c194dd00cd42aa18d9dbf27d977bf6b85d9ea565'])
+async def test_native_music_gateway_controller_complete_and_download(tmp_path,monkeypatch,operation,score_source,revision):
     root=tmp_path/'models'/'checkpoints';root.mkdir(parents=True);(root/'synthetic.safetensors').write_bytes(b'synthetic weights')
-    cfg=NativeMusicConfig(source_revision='c21722a1c0b596629d055ac5f55490f42859ecdb',checkpoint='synthetic.safetensors',checkpoint_sha256=hashlib.sha256(b'synthetic weights').hexdigest(),node_manifest='sha256:'+'0'*64)
+    cfg=NativeMusicConfig(source_revision=revision,checkpoint='synthetic.safetensors',checkpoint_sha256=hashlib.sha256(b'synthetic weights').hexdigest(),node_manifest='sha256:'+'0'*64)
     recipe=NativeMusicRecipe(template='music-native-generate',profile_digest=cfg.digest,parameters=NativeYuE2Parameters(style='synthetic'))
     graph=build_native_music_prompt(recipe,cfg,'a'*32);specs={}
     for node in graph.values():
@@ -73,7 +74,7 @@ async def test_native_music_gateway_controller_complete_and_download(tmp_path,mo
     monkeypatch.setattr(gateway,'_connection',connection);monkeypatch.setenv('STUDIO_MUSIC_NATIVE_ENABLED','true')
     try:
         discovered=await gateway.discover_native_music()
-        assert discovered[operation] is True
+        assert discovered[operation] is True and discovered['profile_digest']==cfg.digest
         p=NativeYuE2Parameters(style='synthetic',score_source=score_source,abc=abc if score_source=='provided' else '').model_dump()
         workflow=await gateway.build_native_music(p,operation,discovered['profile_digest'])
         job=await gateway.submit(workflow)

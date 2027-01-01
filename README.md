@@ -1,5 +1,7 @@
 # FLAMORIS Studio
 
+Version 1.8.1 matches Controller 2.10.1 for both explicitly supported native YuE2 ComfyUI source revisions. Music remains subject to the configured contract and per-job approval checks.
+
 Version 1.8.0 [Image and YuE2 LoRA training](docs/LORA_INTAKE.md) supports account-scoped image training, SheetSage2 batches, YuE2 composer LoRA, ABC to MIDI export and optional acoustic training with a matching Controller.
 
 > **LoRA training rights** — Use only images, recordings, lyrics, scores, and other material you have the right to use for AI training. Permission to publish or monetize a work does not by itself grant permission to train on it. Check the applicable licenses, service terms, and contributor permissions before submitting a dataset. Leave out any material whose training rights are unclear.
